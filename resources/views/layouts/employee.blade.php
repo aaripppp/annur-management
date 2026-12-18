@@ -44,6 +44,7 @@
                 document.querySelectorAll('meta[name="apple-mobile-web-app-status-bar-style"]')
                     .forEach((meta) => meta.setAttribute('content', chrome.statusBarStyle));
                 document.documentElement.style.backgroundColor = chrome.color;
+                document.body.style.backgroundColor = chrome.color;
 
                 if (employeeShell) {
                     employeeShell.dataset.employeeThemeColor = chrome.color;
@@ -84,7 +85,7 @@
     data-employee-shell
     data-employee-theme-color="{{ $employeeTopColor }}"
     data-employee-status-bar-style="{{ $employeeStatusBarStyle }}"
-    style="--employee-top-color: {{ $employeeTopColor }}"
+    style="--employee-top-color: {{ $employeeTopColor }}; background-color: {{ $employeeTopColor }}"
 >
     @php
         $profileNotification = session('profile_notification');
