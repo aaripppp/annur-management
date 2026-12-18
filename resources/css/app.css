@@ -239,48 +239,48 @@
     right: 0;
     bottom: 0;
     z-index: 40;
-    background: #ffffff;
-    border-top: 1px solid var(--emp-border);
+    background: transparent;
     padding-bottom: env(safe-area-inset-bottom);
-    padding-left: max(8px, env(safe-area-inset-left));
-    padding-right: max(8px, env(safe-area-inset-right));
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
 }
 .employee-shell .employee-bottom-nav__inner {
     max-width: 640px;
-    margin: 0 auto;
+    margin: 0 auto 10px;
     min-height: var(--emp-nav-height);
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: stretch;
     gap: 4px;
-    padding: 8px 4px;
+    padding: 6px;
+    background: #142e29;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 999px;
+    box-shadow: 0 10px 28px rgba(20, 46, 41, 0.16);
 }
 .employee-shell .employee-bottom-nav__item {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 3px;
     min-width: 0;
-    padding: 6px 4px;
+    padding: 7px 4px;
     text-decoration: none;
-    color: var(--emp-muted);
-    border-radius: 16px;
+    color: #e4ecdf;
+    border-radius: 999px;
     -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.18s ease, color 0.18s ease;
 }
 .employee-shell .employee-bottom-nav__item:focus-visible {
-    outline: 2px solid var(--emp-accent);
+    outline: 2px solid var(--emp-sage-lime);
     outline-offset: 2px;
 }
 .employee-shell .employee-bottom-nav__indicator {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 56px;
-    height: 34px;
-    border-radius: var(--emp-radius-pill);
-    color: var(--emp-muted);
-    transition: background-color 0.18s ease, color 0.18s ease;
+    color: inherit;
 }
 .employee-shell .employee-bottom-nav__label {
     font-size: 11px;
@@ -289,12 +289,9 @@
     letter-spacing: 0.01em;
     white-space: nowrap;
 }
-.employee-shell .employee-bottom-nav__item.is-active .employee-bottom-nav__indicator {
-    background: var(--emp-sage-lime);
-    color: var(--emp-forest);
-}
 .employee-shell .employee-bottom-nav__item.is-active {
-    color: var(--emp-forest);
+    background: #3c594b;
+    color: #d7e8b5;
 }
 .employee-shell .employee-bottom-nav__item.is-active .employee-bottom-nav__label {
     font-weight: 600;
