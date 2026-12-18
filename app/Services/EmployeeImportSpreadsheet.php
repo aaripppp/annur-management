@@ -18,6 +18,7 @@ use OpenSpout\Reader\XLSX\Options as ReaderOptions;
 use OpenSpout\Reader\XLSX\Reader;
 use OpenSpout\Writer\XLSX\Writer;
 use RuntimeException;
+use ZipArchive;
 
 class EmployeeImportSpreadsheet
 {
@@ -53,6 +54,7 @@ class EmployeeImportSpreadsheet
     /** @return list<array<string, mixed>> */
     public function read(string $path): array
     {
+        $hiddenRows = $this->hiddenRowNumbers($path);
         $reader = new Reader(new ReaderOptions(SHOULD_PRESERVE_EMPTY_ROWS: true));
         $reader->open($path);
 
@@ -72,27 +74,13 @@ class EmployeeImportSpreadsheet
                         continue;
                     }
 
-                    if (str_starts_with($format, 'unified') && $rowNumber > self::MAX_ROWS + 1) {
-                        $unifiedOffset = $format === 'unified_numbered' ? 1 : 0;
-                        $unifiedHeaderCount = $unifiedOffset === 1
-                            ? count(EmployeeUnifiedTemplateSpreadsheet::HEADERS)
-                            : count(EmployeeUnifiedTemplateSpreadsheet::HEADERS_WITHOUT_NUMBER);
+                    $config = $this->formatConfig($format);
 
-                        if ($rowNumber === self::MAX_ROWS + 2 && ! $this->isDataRowEmpty($row, $unifiedHeaderCount, $unifiedOffset)) {
-                            throw new RuntimeException('File melebihi batas maksimal 2.000 data pegawai. Baris setelah area data tidak boleh digunakan.');
-                        }
-
-                        break;
+                    if ($config['unified'] && isset($hiddenRows[$rowNumber])) {
+                        continue;
                     }
 
-                    $unifiedOffset = $format === 'unified_numbered' ? 1 : 0;
-                    $headerCount = match ($format) {
-                        'unified_numbered' => count(EmployeeUnifiedTemplateSpreadsheet::HEADERS),
-                        'unified' => count(EmployeeUnifiedTemplateSpreadsheet::HEADERS_WITHOUT_NUMBER),
-                        default => count(self::HEADERS),
-                    };
-
-                    if ($this->isDataRowEmpty($row, $headerCount, $unifiedOffset)) {
+                    if ($this->isDataRowEmpty($row, $config['headerCount'], $config['offset'])) {
                         continue;
                     }
 
@@ -100,8 +88,8 @@ class EmployeeImportSpreadsheet
                         throw new RuntimeException('File melebihi batas maksimal 2.000 data pegawai.');
                     }
 
-                    $rows[] = str_starts_with($format, 'unified')
-                        ? $this->parseUnifiedRow($row, (int) $rowNumber, $unifiedOffset)
+                    $rows[] = $config['unified']
+                        ? $this->parseUnifiedRow($row, (int) $rowNumber, $config['offset'], $format)
                         : $this->parseLegacyRow($row, (int) $rowNumber);
                 }
 
@@ -116,6 +104,38 @@ class EmployeeImportSpreadsheet
         }
 
         throw new RuntimeException('Workbook wajib memiliki sheet DATA PEGAWAI.');
+    }
+
+    /** @return array<int, true> */
+    private function hiddenRowNumbers(string $path): array
+    {
+        $hidden = [];
+        $archive = new ZipArchive;
+
+        if ($archive->open($path) !== true) {
+            return $hidden;
+        }
+
+        try {
+            // The DATA PEGAWAI sheet is always the first worksheet in both template formats.
+            $sheetXml = $archive->getFromName('xl/worksheets/sheet1.xml');
+
+            if (! is_string($sheetXml)) {
+                return $hidden;
+            }
+
+            preg_match_all('/<row\s+[^>]*>/', $sheetXml, $rowMatches);
+
+            foreach ($rowMatches[0] as $rowTag) {
+                if (str_contains($rowTag, 'hidden="1"') && preg_match('/\br="(\d+)"/', $rowTag, $matches) === 1) {
+                    $hidden[(int) $matches[1]] = true;
+                }
+            }
+
+            return $hidden;
+        } finally {
+            $archive->close();
+        }
     }
 
     public function createTemplate(): string
@@ -143,7 +163,7 @@ class EmployeeImportSpreadsheet
             $unitSheet->setName('REFERENSI UNIT');
             $writer->addRow($this->stringRow(['Kode Unit', 'Nama Unit', 'Status']));
 
-            SchoolUnit::query()->orderBy('code')->get()->each(function (SchoolUnit $unit) use ($writer): void {
+            SchoolUnit::query()->ordered()->get()->each(function (SchoolUnit $unit) use ($writer): void {
                 $writer->addRow($this->stringRow([
                     $unit->code,
                     $unit->displayLabel(),
@@ -210,6 +230,14 @@ class EmployeeImportSpreadsheet
             return 'unified';
         }
 
+        if ($allHeaders === EmployeeUnifiedTemplateSpreadsheet::LEGACY_HEADERS) {
+            return 'legacy_unified_numbered';
+        }
+
+        if ($allHeaders === EmployeeUnifiedTemplateSpreadsheet::LEGACY_HEADERS_WITHOUT_NUMBER) {
+            return 'legacy_unified';
+        }
+
         $headers = array_map(
             fn (Cell $cell): string => trim((string) $cell->getValue()),
             array_slice($row->cells, 0, count(self::HEADERS)),
@@ -226,10 +254,22 @@ class EmployeeImportSpreadsheet
         );
 
         if ($headers !== self::HEADERS || $extraHeaders !== []) {
-            throw new RuntimeException('Header file tidak sesuai template Import Pegawai 9 kolom maupun template terpadu 29/30 kolom.');
+            throw new RuntimeException('Header file tidak sesuai template Import Pegawai 9 kolom maupun template terpadu 30/31 kolom.');
         }
 
         return 'legacy';
+    }
+
+    /** @return array{offset:int, headerCount:int, unified:bool} */
+    private function formatConfig(string $format): array
+    {
+        return match ($format) {
+            'unified_numbered' => ['offset' => 1, 'headerCount' => count(EmployeeUnifiedTemplateSpreadsheet::HEADERS), 'unified' => true],
+            'unified' => ['offset' => 0, 'headerCount' => count(EmployeeUnifiedTemplateSpreadsheet::HEADERS_WITHOUT_NUMBER), 'unified' => true],
+            'legacy_unified_numbered' => ['offset' => 1, 'headerCount' => count(EmployeeUnifiedTemplateSpreadsheet::LEGACY_HEADERS), 'unified' => true],
+            'legacy_unified' => ['offset' => 0, 'headerCount' => count(EmployeeUnifiedTemplateSpreadsheet::LEGACY_HEADERS_WITHOUT_NUMBER), 'unified' => true],
+            default => ['offset' => 0, 'headerCount' => count(self::HEADERS), 'unified' => false],
+        };
     }
 
     private function isDataRowEmpty(Row $row, int $headerCount, int $dataOffset = 0): bool
@@ -282,51 +322,69 @@ class EmployeeImportSpreadsheet
     }
 
     /** @return array<string, mixed> */
-    private function parseUnifiedRow(Row $row, int $rowNumber, int $dataOffset): array
+    private function parseUnifiedRow(Row $row, int $rowNumber, int $dataOffset, string $format): array
     {
+        $isLegacy = str_starts_with($format, 'legacy_');
+        $columns = $isLegacy
+            ? EmployeeUnifiedTemplateSpreadsheet::LEGACY_FIELD_COLUMNS
+            : EmployeeUnifiedTemplateSpreadsheet::FIELD_COLUMNS;
+        $headers = $isLegacy
+            ? EmployeeUnifiedTemplateSpreadsheet::LEGACY_HEADERS_WITHOUT_NUMBER
+            : EmployeeUnifiedTemplateSpreadsheet::HEADERS_WITHOUT_NUMBER;
+        $textColumns = $isLegacy
+            ? EmployeeUnifiedTemplateSpreadsheet::LEGACY_TEXT_COLUMN_INDEXES
+            : EmployeeUnifiedTemplateSpreadsheet::TEXT_COLUMN_INDEXES;
+
         $values = [];
         $cellErrors = [];
-        $textOnlyColumns = [0, 9, 19, 24, 26];
 
-        foreach (EmployeeUnifiedTemplateSpreadsheet::HEADERS_WITHOUT_NUMBER as $index => $label) {
+        foreach ($columns as $field => $index) {
+            if ($field === 'tenure') {
+                continue;
+            }
+
             $cell = $row->cells[$index + $dataOffset] ?? new EmptyCell('');
-            $values[$index] = $this->cellValue($cell, $label, in_array($index, $textOnlyColumns, true), $cellErrors);
+            $values[$field] = $this->cellValue($cell, $headers[$index], in_array($index, $textColumns, true), $cellErrors);
         }
 
-        $employmentType = is_string($values[2]) ? EmploymentType::tryFromImportValue($values[2]) : null;
+        $values['joined_at'] = $this->dateValue($values['joined_at'], $headers[$columns['joined_at']], $cellErrors);
+        $values['birth_date'] = $this->dateValue($values['birth_date'], $headers[$columns['birth_date']], $cellErrors);
+        $values['additional_unit_codes'] = $this->commaSeparatedValues($values['additional_unit_codes'], $headers[$columns['additional_unit_codes']], $cellErrors);
+
+        $employmentType = is_string($values['employment_type']) ? EmploymentType::tryFromImportValue($values['employment_type']) : null;
 
         return [
             'row_number' => $rowNumber,
-            'employee_number' => is_string($values[0]) ? strtoupper(trim($values[0])) : $values[0],
-            'name' => $values[1],
-            'employment_type' => $employmentType?->value ?? (is_string($values[2]) ? strtolower(trim($values[2])) : $values[2]),
-            'position' => $values[3],
-            'is_active_label' => $values[4],
-            'joined_at' => $this->dateValue($values[5], EmployeeUnifiedTemplateSpreadsheet::HEADERS_WITHOUT_NUMBER[5], $cellErrors),
+            'employee_number' => is_string($values['employee_number']) ? strtoupper(trim($values['employee_number'])) : $values['employee_number'],
+            'name' => $values['name'],
+            'employment_type' => $employmentType?->value ?? (is_string($values['employment_type']) ? strtolower(trim($values['employment_type'])) : $values['employment_type']),
+            'position' => $values['position'],
+            'is_active_label' => $values['is_active'],
+            'joined_at' => $values['joined_at'],
             'ended_at' => '',
-            'primary_unit_code' => $values[6],
-            'additional_unit_codes' => $this->commaSeparatedValues($values[7], EmployeeUnifiedTemplateSpreadsheet::HEADERS_WITHOUT_NUMBER[7], $cellErrors),
-            'attendance_group_code' => $values[8],
-            'national_id_number' => $values[9],
-            'gender' => $values[10],
-            'birth_place' => $values[11],
-            'birth_date' => $this->dateValue($values[12], EmployeeUnifiedTemplateSpreadsheet::HEADERS_WITHOUT_NUMBER[12], $cellErrors),
-            'employment_status' => $values[13],
-            'education_level' => $values[14],
-            'education_major' => $values[15],
-            'marital_status' => $values[16],
-            'spouse_name' => $values[17],
-            'children_count' => $values[18],
-            'personal_phone' => $values[19],
-            'personal_email' => $values[20],
-            'domicile_address' => $values[21],
-            'emergency_contact_name' => $values[22],
-            'emergency_contact_relationship' => $values[23],
-            'emergency_phone' => $values[24],
-            'bank_name' => $values[25],
-            'bank_account_number' => $values[26],
-            'bank_account_holder_name' => $values[27],
-            'bank_is_active_label' => $values[28],
+            'primary_unit_code' => $values['primary_unit_code'],
+            'additional_unit_codes' => $values['additional_unit_codes'],
+            'attendance_group_code' => $values['attendance_group_code'],
+            'national_id_number' => $values['national_id_number'],
+            'gender' => $values['gender'],
+            'birth_place' => $values['birth_place'],
+            'birth_date' => $values['birth_date'],
+            'employment_status' => $values['employment_status'],
+            'education_level' => $values['education_level'],
+            'education_major' => $values['education_major'],
+            'marital_status' => $values['marital_status'],
+            'spouse_name' => $values['spouse_name'],
+            'children_count' => $values['children_count'],
+            'personal_phone' => $values['personal_phone'],
+            'personal_email' => $values['personal_email'],
+            'domicile_address' => $values['domicile_address'],
+            'emergency_contact_name' => $values['emergency_contact_name'],
+            'emergency_contact_relationship' => $values['emergency_contact_relationship'],
+            'emergency_phone' => $values['emergency_phone'],
+            'bank_name' => $values['bank_name'],
+            'bank_account_number' => $values['bank_account_number'],
+            'bank_account_holder_name' => $values['bank_account_holder_name'],
+            'bank_is_active_label' => $values['bank_is_active'],
             'source_format' => 'unified',
             'cell_errors' => $cellErrors,
         ];

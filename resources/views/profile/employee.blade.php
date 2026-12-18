@@ -21,7 +21,6 @@
         $nameParts = preg_split('/\s+/u', trim($employee->name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $initials = collect($nameParts)->take(2)->map(fn (string $part): string => mb_strtoupper(mb_substr($part, 0, 1)))->implode('');
         $employmentTypeLabel = $employee->employment_type?->label();
-        $employmentStatusLabel = $employee->employment_status?->label();
         $primaryUnitName = $primaryAssignment?->schoolUnit?->name;
         $additionalUnits = $activeAssignments
             ->filter(fn ($assignment): bool => ! $assignment->is_primary && $assignment->schoolUnit !== null)
@@ -92,13 +91,6 @@
                 <p class="emp-summary-card__label">Masa Kerja</p>
                 <p class="emp-summary-card__value">{{ $employee->tenure_label }}</p>
             </article>
-            <article class="emp-summary-card">
-                <span class="emp-summary-card__icon" aria-hidden="true">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12h.01"/><path d="M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M22 13a18.15 18.15 0 0 1-20 0"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg>
-                </span>
-                <p class="emp-summary-card__label">Kepegawaian</p>
-                <p class="emp-summary-card__value">{{ $displayValue($employmentStatusLabel) }}</p>
-            </article>
         </section>
 
         <section class="emp-profile-section">
@@ -114,7 +106,7 @@
                 </button>
                 <button type="button" class="emp-profile-menu__item" @click="open('employment', $event)">
                     <span class="emp-profile-menu__icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V8"/><path d="M3 10v12"/><path d="M21 10v12"/><path d="m3 10 9-6 9 6"/><path d="M6 14h.01"/><path d="M6 18h.01"/><path d="M18 14h.01"/><path d="M18 18h.01"/></svg></span>
-                    <span class="emp-profile-menu__copy"><strong>Kepegawaian</strong><small>Status kerja dan penempatan unit</small></span>
+                    <span class="emp-profile-menu__copy"><strong>Kepegawaian</strong><small>Jenis pegawai, jabatan, dan penempatan unit</small></span>
                     <svg class="emp-profile-menu__chevron" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
                 </button>
                 <button type="button" class="emp-profile-menu__item" @click="open('bank', $event)">

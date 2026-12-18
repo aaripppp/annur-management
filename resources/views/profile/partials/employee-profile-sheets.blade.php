@@ -69,7 +69,6 @@
                     <div><dt>NIP</dt><dd class="emp-data-mono">{{ $displayValue($employee->employee_number) }}</dd></div>
                     <div><dt>Jenis pegawai</dt><dd>{{ $displayValue($employmentTypeLabel) }}</dd></div>
                     <div><dt>Jabatan</dt><dd>{{ $displayValue($employee->position) }}</dd></div>
-                    <div><dt>Status kepegawaian</dt><dd>{{ $displayValue($employmentStatusLabel) }}</dd></div>
                     <div><dt>Status keaktifan</dt><dd><span class="emp-inline-status {{ $isActive ? 'is-active' : 'is-inactive' }}">{{ $isActive ? 'Aktif' : 'Tidak Aktif' }}</span></dd></div>
                     <div><dt>TMT</dt><dd>{{ $employee->joined_at?->format('d/m/Y') ?? $emptyLabel }}</dd></div>
                     <div><dt>Masa kerja</dt><dd>{{ $employee->tenure_label }}</dd></div>

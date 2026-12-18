@@ -340,7 +340,7 @@ class BulkScheduleAssignmentManagement extends Component
         return view('livewire.bulk-schedule-assignment-management', [
             'employees' => $employees,
             'templates' => $templates,
-            'schoolUnits' => SchoolUnit::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'name']),
+            'schoolUnits' => SchoolUnit::query()->where('is_active', true)->ordered()->get(['id', 'code', 'name']),
             'employmentTypes' => EmploymentType::options(),
             'weekdayLabels' => self::weekdayLabels(),
         ]);

@@ -4,21 +4,30 @@ namespace App\Enums;
 
 enum EmployeeMaritalStatus: string
 {
-    case Single = 'single';
-
     case Married = 'married';
 
-    case Divorced = 'divorced';
+    case Single = 'single';
 
-    case Widowed = 'widowed';
+    case SingleParent = 'single_parent';
 
     public function label(): string
     {
         return match ($this) {
-            self::Single => 'Belum Menikah',
             self::Married => 'Menikah',
-            self::Divorced => 'Cerai Hidup',
-            self::Widowed => 'Cerai Mati',
+            self::Single => 'Belum Menikah',
+            self::SingleParent => 'Single Parent',
+        };
+    }
+
+    public static function tryFromImportValue(string $value): ?self
+    {
+        return match (mb_strtolower(trim($value))) {
+            'married', 'menikah' => self::Married,
+            'single', 'belum menikah' => self::Single,
+            'single_parent', 'single parent' => self::SingleParent,
+            // Legacy aliases — divorced/widowed merged into single_parent (import only).
+            'divorced', 'widowed', 'cerai hidup', 'cerai mati' => self::SingleParent,
+            default => null,
         };
     }
 

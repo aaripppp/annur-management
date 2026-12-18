@@ -129,7 +129,7 @@ class PayrollQuantityInput extends Component
             'years' => range($currentYear + 1, $currentYear - 5),
             'schoolUnits' => $actor->isTuUnit()
                 ? collect()
-                : SchoolUnit::query()->orderByDesc('is_active')->orderBy('code')->get(['id', 'code', 'name', 'is_active']),
+                : SchoolUnit::query()->orderByDesc('is_active')->ordered()->get(['id', 'code', 'name', 'is_active']),
             'isTuUnit' => $actor->isTuUnit(),
             'periodLabel' => $period->startDate->locale('id')->translatedFormat('d F Y')
                 .' - '.$period->endDate->locale('id')->translatedFormat('d F Y'),

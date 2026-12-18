@@ -46,6 +46,46 @@ class EmployeeUnifiedTemplateSpreadsheet
 
     /** @var list<string> */
     public const HEADERS_WITHOUT_NUMBER = [
+        'Nama Lengkap',
+        'Unit Utama',
+        'Jabatan',
+        'NIPY/NIP',
+        'Status Kepegawaian',
+        'TMT',
+        'Masa Kerja',
+        'Tempat Lahir',
+        'Tanggal Lahir',
+        'Pendidikan Terakhir',
+        'Jurusan',
+        'Status Pernikahan',
+        'Alamat Domisili',
+        'Jenis Pegawai',
+        'Status Keaktifan',
+        'Unit Tambahan',
+        'Kelompok Absensi',
+        'NIK',
+        'Jenis Kelamin',
+        'Nama Suami/Istri',
+        'Jumlah Anak',
+        'No. HP',
+        'Email Pribadi',
+        'Nama Kontak Darurat',
+        'Hubungan',
+        'No. HP Darurat',
+        'Nama Bank',
+        'Nomor Rekening',
+        'Nama Pemilik Rekening',
+        'Status Rekening',
+    ];
+
+    /** @var list<string> */
+    public const HEADERS = [
+        'NO',
+        ...self::HEADERS_WITHOUT_NUMBER,
+    ];
+
+    /** @var list<string> */
+    public const LEGACY_HEADERS_WITHOUT_NUMBER = [
         'NIP',
         'Nama Lengkap',
         'Jenis Pegawai',
@@ -78,9 +118,76 @@ class EmployeeUnifiedTemplateSpreadsheet
     ];
 
     /** @var list<string> */
-    public const HEADERS = [
+    public const LEGACY_HEADERS = [
         'NO',
-        ...self::HEADERS_WITHOUT_NUMBER,
+        ...self::LEGACY_HEADERS_WITHOUT_NUMBER,
+    ];
+
+    /** @var array<string, int> */
+    public const FIELD_COLUMNS = [
+        'name' => 0,
+        'primary_unit_code' => 1,
+        'position' => 2,
+        'employee_number' => 3,
+        'employment_status' => 4,
+        'joined_at' => 5,
+        'tenure' => 6,
+        'birth_place' => 7,
+        'birth_date' => 8,
+        'education_level' => 9,
+        'education_major' => 10,
+        'marital_status' => 11,
+        'domicile_address' => 12,
+        'employment_type' => 13,
+        'is_active' => 14,
+        'additional_unit_codes' => 15,
+        'attendance_group_code' => 16,
+        'national_id_number' => 17,
+        'gender' => 18,
+        'spouse_name' => 19,
+        'children_count' => 20,
+        'personal_phone' => 21,
+        'personal_email' => 22,
+        'emergency_contact_name' => 23,
+        'emergency_contact_relationship' => 24,
+        'emergency_phone' => 25,
+        'bank_name' => 26,
+        'bank_account_number' => 27,
+        'bank_account_holder_name' => 28,
+        'bank_is_active' => 29,
+    ];
+
+    /** @var array<string, int> */
+    public const LEGACY_FIELD_COLUMNS = [
+        'employee_number' => 0,
+        'name' => 1,
+        'employment_type' => 2,
+        'position' => 3,
+        'is_active' => 4,
+        'joined_at' => 5,
+        'primary_unit_code' => 6,
+        'additional_unit_codes' => 7,
+        'attendance_group_code' => 8,
+        'national_id_number' => 9,
+        'gender' => 10,
+        'birth_place' => 11,
+        'birth_date' => 12,
+        'employment_status' => 13,
+        'education_level' => 14,
+        'education_major' => 15,
+        'marital_status' => 16,
+        'spouse_name' => 17,
+        'children_count' => 18,
+        'personal_phone' => 19,
+        'personal_email' => 20,
+        'domicile_address' => 21,
+        'emergency_contact_name' => 22,
+        'emergency_contact_relationship' => 23,
+        'emergency_phone' => 24,
+        'bank_name' => 25,
+        'bank_account_number' => 26,
+        'bank_account_holder_name' => 27,
+        'bank_is_active' => 28,
     ];
 
     private const FIRST_DATA_ROW = 2;
@@ -90,14 +197,20 @@ class EmployeeUnifiedTemplateSpreadsheet
     private const REFERENCE_START_ROW = self::LAST_DATA_ROW + 2;
 
     /** @var list<int> */
-    private const TEXT_COLUMN_INDEXES = [1, 10, 20, 25, 27];
+    public const TEXT_COLUMN_INDEXES = [3, 17, 21, 25, 27];
+
+    /** @var list<int> */
+    private const DATE_COLUMN_INDEXES = [5, 8];
+
+    /** @var list<int> */
+    public const LEGACY_TEXT_COLUMN_INDEXES = [0, 9, 19, 24, 26];
 
     /** @var array<int, float> */
     private const COLUMN_WIDTHS = [
-        1 => 8, 2 => 18, 3 => 28, 4 => 17, 5 => 24, 6 => 18, 7 => 15, 8 => 20, 9 => 30, 10 => 24,
-        11 => 20, 12 => 18, 13 => 20, 14 => 17, 15 => 20, 16 => 21, 17 => 24, 18 => 21, 19 => 26,
-        20 => 15, 21 => 18, 22 => 28, 23 => 36, 24 => 26, 25 => 20, 26 => 18, 27 => 20, 28 => 22,
-        29 => 28, 30 => 18,
+        1 => 8, 2 => 18, 3 => 15, 4 => 17, 5 => 15, 6 => 17, 7 => 12, 8 => 14, 9 => 18, 10 => 12,
+        11 => 20, 12 => 21, 13 => 16, 14 => 28, 15 => 15, 16 => 14, 17 => 20, 18 => 30, 19 => 24, 20 => 12,
+        21 => 21, 22 => 10, 23 => 18, 24 => 26, 25 => 26, 26 => 24, 27 => 20, 28 => 18, 29 => 20, 30 => 22,
+        31 => 14,
     ];
 
     public function createEmpty(User $actor): string
@@ -128,7 +241,7 @@ class EmployeeUnifiedTemplateSpreadsheet
             try {
                 $sheet = $writer->getCurrentSheet();
                 $sheet->setName(self::DATA_SHEET);
-                $sheet->setSheetView((new SheetView)->withFreezeRow(2)->withFreezeColumn('D'));
+                $sheet->setSheetView((new SheetView)->withFreezeRow(2)->withFreezeColumn('C'));
 
                 foreach (self::COLUMN_WIDTHS as $column => $width) {
                     $sheet->setColumnWidth($width, $column);
@@ -166,8 +279,7 @@ class EmployeeUnifiedTemplateSpreadsheet
 
         $activeUnits = SchoolUnit::query()
             ->where('is_active', true)
-            ->orderBy('name')
-            ->orderBy('id')
+            ->ordered()
             ->get(['id', 'code', 'name'])
             ->map(fn (SchoolUnit $unit): string => $unit->displayLabel())
             ->unique()
@@ -203,7 +315,7 @@ class EmployeeUnifiedTemplateSpreadsheet
             try {
                 $sheet = $writer->getCurrentSheet();
                 $sheet->setName(self::DATA_SHEET);
-                $sheet->setSheetView((new SheetView)->withFreezeRow(2)->withFreezeColumn('D'));
+                $sheet->setSheetView((new SheetView)->withFreezeRow(2)->withFreezeColumn('C'));
                 $sheet->setAutoFilter(new AutoFilter(0, 1, count(self::HEADERS) - 1, self::LAST_DATA_ROW));
 
                 foreach (self::COLUMN_WIDTHS as $column => $width) {
@@ -348,7 +460,7 @@ class EmployeeUnifiedTemplateSpreadsheet
     private function employeeExportColumns(): array
     {
         return [
-            'id', 'employee_number', 'name', 'employment_type', 'position', 'is_active', 'joined_at',
+            'id', 'employee_number', 'name', 'employment_type', 'position', 'is_active', 'joined_at', 'ended_at',
             'national_id_number', 'gender', 'birth_place', 'birth_date', 'employment_status',
             'education_level', 'education_major', 'marital_status', 'spouse_name', 'children_count',
             'personal_phone', 'personal_email', 'domicile_address', 'emergency_contact_name',
@@ -364,28 +476,29 @@ class EmployeeUnifiedTemplateSpreadsheet
 
         return new Row([
             new NumericCell($number, new Style(cellAlignment: CellAlignment::CENTER)),
-            $this->textCell($employee->employee_number),
             $this->stringCell($employee->name),
-            $this->stringCell($employee->employment_type->label()),
-            $this->optionalStringCell($employee->position),
-            $this->stringCell($employee->is_active ? 'Aktif' : 'Nonaktif'),
-            $this->dateCell($employee->joined_at),
             $this->optionalStringCell($data['primary_unit']),
+            $this->optionalStringCell($employee->position),
+            $this->textCell($employee->employee_number),
+            $this->optionalStringCell($employee->employment_status?->label()),
+            $this->dateCell($employee->joined_at),
+            $this->stringCell($employee->tenure_label),
+            $this->optionalStringCell($employee->birth_place),
+            $this->optionalDateCell($employee->birth_date),
+            $this->optionalStringCell($employee->education_level?->label()),
+            $this->optionalStringCell($employee->education_major),
+            $this->optionalStringCell($employee->marital_status?->label()),
+            $this->optionalStringCell($employee->domicile_address),
+            $this->stringCell($employee->employment_type->label()),
+            $this->stringCell($employee->is_active ? 'Aktif' : 'Nonaktif'),
             $this->optionalStringCell($data['additional_units']),
             $this->optionalStringCell($data['attendance_group']),
             $this->optionalTextCell($employee->national_id_number),
             $this->optionalStringCell($employee->gender?->label()),
-            $this->optionalStringCell($employee->birth_place),
-            $this->optionalDateCell($employee->birth_date),
-            $this->optionalStringCell($employee->employment_status?->label()),
-            $this->optionalStringCell($employee->education_level?->label()),
-            $this->optionalStringCell($employee->education_major),
-            $this->optionalStringCell($employee->marital_status?->label()),
             $this->optionalStringCell($employee->spouse_name),
             $employee->children_count === null ? new EmptyCell('') : new NumericCell($employee->children_count),
             $this->optionalTextCell($employee->personal_phone),
             $this->optionalStringCell($employee->personal_email),
-            $this->optionalStringCell($employee->domicile_address),
             $this->optionalStringCell($employee->emergency_contact_name),
             $this->optionalStringCell($employee->emergency_contact_relationship),
             $this->optionalTextCell($employee->emergency_phone),
@@ -399,13 +512,13 @@ class EmployeeUnifiedTemplateSpreadsheet
     private function configureValidations(Options $options, Collection $activeUnits, Collection $activeGroups): void
     {
         $validations = [
-            3 => array_values(array_map(fn (EmploymentType $type): string => $type->label(), EmploymentType::cases())),
-            5 => ['Aktif', 'Nonaktif'],
-            11 => array_values(array_map(fn (EmployeeGender $gender): string => $gender->label(), EmployeeGender::cases())),
-            14 => array_values(array_map(fn (EmployeeEmploymentStatus $status): string => $status->label(), EmployeeEmploymentStatus::cases())),
-            15 => array_values(array_map(fn (EmployeeEducationLevel $level): string => $level->label(), EmployeeEducationLevel::cases())),
-            17 => array_values(array_map(fn (EmployeeMaritalStatus $status): string => $status->label(), EmployeeMaritalStatus::cases())),
-            29 => ['Aktif', 'Nonaktif'],
+            14 => array_values(array_map(fn (EmploymentType $type): string => $type->label(), EmploymentType::cases())),
+            15 => ['Aktif', 'Nonaktif'],
+            19 => array_values(array_map(fn (EmployeeGender $gender): string => $gender->label(), EmployeeGender::cases())),
+            5 => array_values(array_map(fn (EmployeeEmploymentStatus $status): string => $status->label(), EmployeeEmploymentStatus::activeCases())),
+            10 => array_values(array_map(fn (EmployeeEducationLevel $level): string => $level->label(), EmployeeEducationLevel::cases())),
+            12 => array_values(array_map(fn (EmployeeMaritalStatus $status): string => $status->label(), EmployeeMaritalStatus::cases())),
+            30 => ['Aktif', 'Nonaktif'],
         ];
         $display = new ValidationDisplay(
             promptTitle: 'Pilih nilai',
@@ -419,17 +532,17 @@ class EmployeeUnifiedTemplateSpreadsheet
         }
 
         $options->addValidation(
-            7,
+            2,
             self::FIRST_DATA_ROW,
-            7,
+            2,
             self::LAST_DATA_ROW,
             new ListValidationRule(new CellReference(0, self::REFERENCE_START_ROW, 0, self::REFERENCE_START_ROW + $activeUnits->count() - 1)),
             $display,
         );
         $options->addValidation(
-            9,
+            17,
             self::FIRST_DATA_ROW,
-            9,
+            17,
             self::LAST_DATA_ROW,
             new ListValidationRule(new CellReference(1, self::REFERENCE_START_ROW, 1, self::REFERENCE_START_ROW + $activeGroups->count() - 1)),
             $display,
@@ -445,7 +558,7 @@ class EmployeeUnifiedTemplateSpreadsheet
             ...array_fill(0, 3, '5B3F8C'),
             ...array_fill(0, 3, '2F6B4F'),
             ...array_fill(0, 3, 'A64B00'),
-            ...array_fill(0, 4, '374151'),
+            ...array_fill(0, 5, '374151'),
         ];
 
         return new Row(array_map(
@@ -469,9 +582,11 @@ class EmployeeUnifiedTemplateSpreadsheet
         $cells = [];
 
         foreach (array_keys(self::HEADERS) as $index) {
-            $cells[] = new StringCell('', in_array($index, self::TEXT_COLUMN_INDEXES, true)
+            $fieldIndex = $index - 1;
+
+            $cells[] = new StringCell('', $fieldIndex >= 0 && in_array($fieldIndex, self::TEXT_COLUMN_INDEXES, true)
                 ? $textStyle
-                : (in_array($index, [6, 13], true) ? $dateStyle : null));
+                : ($fieldIndex >= 0 && in_array($fieldIndex, self::DATE_COLUMN_INDEXES, true) ? $dateStyle : null));
         }
 
         return new Row($cells);

@@ -205,7 +205,7 @@ class AttendanceLocationManagement extends Component
 
         return view('livewire.attendance-location-management', [
             'locations' => $locations,
-            'schoolUnits' => SchoolUnit::query()->orderBy('code')->orderBy('name')->get(['id', 'code', 'name', 'is_active']),
+            'schoolUnits' => SchoolUnit::query()->ordered()->get(['id', 'code', 'name', 'is_active']),
         ]);
     }
 

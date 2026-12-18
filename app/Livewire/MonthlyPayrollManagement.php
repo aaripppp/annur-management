@@ -314,7 +314,7 @@ class MonthlyPayrollManagement extends Component
             'summary' => $summary,
             'schoolUnits' => SchoolUnit::query()
                 ->orderByDesc('is_active')
-                ->orderBy('code')
+                ->ordered()
                 ->get(['id', 'code', 'name', 'is_active']),
             'months' => $this->months(),
             'years' => range($currentYear + 1, $currentYear - 5),

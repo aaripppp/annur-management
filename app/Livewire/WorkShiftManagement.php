@@ -291,7 +291,7 @@ class WorkShiftManagement extends Component
         return view('livewire.work-shift-management', [
             'shifts' => $shifts,
             'statusShift' => $statusShift,
-            'schoolUnits' => SchoolUnit::query()->orderBy('code')->get(['id', 'code', 'name', 'is_active']),
+            'schoolUnits' => SchoolUnit::query()->ordered()->get(['id', 'code', 'name', 'is_active']),
         ]);
     }
 

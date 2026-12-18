@@ -200,7 +200,7 @@ class DailyAttendanceMonitoringService
         }
 
         return array_values(SchoolUnit::query()
-            ->orderBy('code')
+            ->ordered()
             ->get(['id', 'code', 'name'])
             ->map(fn (SchoolUnit $unit): array => $this->unitProjection($unit))
             ->all());

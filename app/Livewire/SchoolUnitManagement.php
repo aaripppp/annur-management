@@ -37,6 +37,8 @@ class SchoolUnitManagement extends Component
 
     public string $name = '';
 
+    public int|string|null $sortOrder = '';
+
     public function mount(): void
     {
         $this->authorize('viewAny', SchoolUnit::class);
@@ -63,6 +65,7 @@ class SchoolUnitManagement extends Component
         $this->unitId = $unit->id;
         $this->code = $unit->code;
         $this->name = $unit->name;
+        $this->sortOrder = $unit->sort_order;
         $this->isFormOpen = true;
         $this->resetValidation();
     }
@@ -79,6 +82,11 @@ class SchoolUnitManagement extends Component
         $this->authorize($unit === null ? 'create' : 'update', $unit ?? SchoolUnit::class);
 
         $this->code = strtoupper(trim($this->code));
+
+        if ($this->sortOrder === '') {
+            $this->sortOrder = null;
+        }
+
         $validated = $this->validate([
             'code' => [
                 'required',
@@ -87,12 +95,16 @@ class SchoolUnitManagement extends Component
                 Rule::unique('school_units', 'code')->ignore($unit?->id),
             ],
             'name' => ['required', 'string', 'max:255'],
+            'sortOrder' => ['nullable', 'integer', 'min:1', 'max:65535'],
         ], [
             'code.required' => 'Kode unit wajib diisi.',
             'code.max' => 'Kode unit maksimal 30 karakter.',
             'code.unique' => 'Kode unit sudah digunakan.',
             'name.required' => 'Nama unit wajib diisi.',
             'name.max' => 'Nama unit maksimal 255 karakter.',
+            'sortOrder.integer' => 'Urutan harus berupa bilangan bulat.',
+            'sortOrder.min' => 'Urutan minimal 1.',
+            'sortOrder.max' => 'Urutan maksimal 65535.',
         ]);
 
         SchoolUnit::query()->updateOrCreate(
@@ -100,6 +112,7 @@ class SchoolUnitManagement extends Component
             [
                 'code' => $validated['code'],
                 'name' => trim($validated['name']),
+                'sort_order' => $validated['sortOrder'] === null ? null : (int) $validated['sortOrder'],
             ],
         );
 
@@ -159,8 +172,7 @@ class SchoolUnitManagement extends Component
                         ->orWhere('name', 'like', '%'.$this->search.'%');
                 });
             })
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
+            ->ordered()
             ->paginate(10);
 
         return view('livewire.school-unit-management', [
@@ -172,7 +184,7 @@ class SchoolUnitManagement extends Component
 
     private function resetForm(): void
     {
-        $this->reset(['unitId', 'code', 'name']);
+        $this->reset(['unitId', 'code', 'name', 'sortOrder']);
         $this->resetValidation();
     }
 

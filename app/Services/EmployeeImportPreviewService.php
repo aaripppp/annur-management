@@ -416,7 +416,7 @@ class EmployeeImportPreviewService
             'gender' => ['nullable', Rule::enum(EmployeeGender::class)],
             'birth_place' => ['nullable', 'string', 'max:100'],
             'birth_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
-            'employment_status' => ['nullable', Rule::enum(EmployeeEmploymentStatus::class)],
+            'employment_status' => ['nullable', Rule::in(EmployeeEmploymentStatus::inputValues())],
             'education_level' => ['nullable', Rule::enum(EmployeeEducationLevel::class)],
             'education_major' => ['nullable', 'string', 'max:150'],
             'marital_status' => ['nullable', Rule::enum(EmployeeMaritalStatus::class)],
@@ -456,7 +456,7 @@ class EmployeeImportPreviewService
             'gender.enum' => 'Jenis Kelamin tidak valid.',
             'birth_date.date_format' => 'Tanggal Lahir tidak valid.',
             'birth_date.before_or_equal' => 'Tanggal Lahir tidak boleh melebihi hari ini.',
-            'employment_status.enum' => 'Status Kepegawaian tidak valid.',
+            'employment_status.in' => 'Status Kepegawaian tidak valid.',
             'education_level.enum' => 'Pendidikan Terakhir tidak valid.',
             'marital_status.enum' => 'Status Pernikahan tidak valid.',
             'children_count.integer' => 'Jumlah Anak harus berupa bilangan bulat.',
@@ -809,6 +809,14 @@ class EmployeeImportPreviewService
     {
         if (! is_string($value) || trim($value) === '') {
             return $value;
+        }
+
+        if (method_exists($enumClass, 'tryFromImportValue')) {
+            $resolved = $enumClass::tryFromImportValue($value);
+
+            if ($resolved !== null) {
+                return $resolved->value;
+            }
         }
 
         $needle = $this->normalizedLabel($value);

@@ -299,7 +299,7 @@ class EmployeeImport extends Component
         return view('livewire.employee-import', [
             'templateSchoolUnits' => SchoolUnit::query()
                 ->orderByDesc('is_active')
-                ->orderBy('code')
+                ->ordered()
                 ->get(['id', 'code', 'name', 'is_active']),
         ]);
     }

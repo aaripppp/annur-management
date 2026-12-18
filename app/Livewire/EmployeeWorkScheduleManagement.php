@@ -1154,7 +1154,7 @@ class EmployeeWorkScheduleManagement extends Component
             'routineRevisions' => $routineRevisions,
             'managedRevisionDetails' => $managedRevisionDetails,
             'exceptionShifts' => $exceptionShifts,
-            'schoolUnits' => SchoolUnit::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'name']),
+            'schoolUnits' => SchoolUnit::query()->where('is_active', true)->ordered()->get(['id', 'code', 'name']),
             'employmentTypes' => EmploymentType::options(),
             'exceptionTypes' => [
                 ScheduleExceptionType::Additional->value => 'Jadwal Tambahan',

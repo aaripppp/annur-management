@@ -546,7 +546,7 @@ class AttendanceGroupWorkScheduleManagement extends Component
         $today = $this->today();
         $groups = AttendanceGroup::query()->active()->orderBy('id')->get();
         $selectedGroup = $groups->firstWhere('id', $this->selectedGroupId);
-        $units = SchoolUnit::query()->orderBy('name')->orderBy('code')->get()->keyBy('id');
+        $units = SchoolUnit::query()->ordered()->get()->keyBy('id');
         $activeUnits = $units->where('is_active', true)->values();
         $eligible = $selectedGroup !== null && $this->isEligible($selectedGroup);
 

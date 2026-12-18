@@ -144,7 +144,7 @@ class PayrollEmployeeConfiguration extends Component
         return view('livewire.payroll-employee-configuration', [
             'employees' => $employees,
             'configurationSummary' => $configurationSummary,
-            'schoolUnits' => SchoolUnit::query()->orderByDesc('is_active')->orderBy('code')->get(['id', 'code', 'name', 'is_active']),
+            'schoolUnits' => SchoolUnit::query()->orderByDesc('is_active')->ordered()->get(['id', 'code', 'name', 'is_active']),
             'activePayrollComponents' => $this->isPayrollPanelOpen ? $this->activePayrollComponents() : collect(),
             'inactivePayrollConfigurations' => $this->isPayrollPanelOpen && $selectedEmployee !== null
                 ? $this->inactivePayrollConfigurations($selectedEmployee)

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Database\Factories\SchoolUnitFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,12 +19,14 @@ class SchoolUnit extends Model
     protected $fillable = [
         'code',
         'name',
+        'sort_order',
         'is_active',
     ];
 
     protected function casts(): array
     {
         return [
+            'sort_order' => 'integer',
             'is_active' => 'boolean',
         ];
     }
@@ -38,6 +41,15 @@ class SchoolUnit extends Model
     public function displayLabel(): string
     {
         return filled($this->name) ? $this->name : $this->code;
+    }
+
+    /** @param Builder<SchoolUnit> $query */
+    public function scopeOrdered(Builder $query): Builder
+    {
+        return $query
+            ->orderByRaw('sort_order IS NULL')
+            ->orderBy('sort_order')
+            ->orderBy('id');
     }
 
     /** @return HasMany<EmployeeUnit, $this> */

@@ -1222,7 +1222,7 @@ class EmployeeManagement extends Component
         $canManageBiodata = Gate::allows('manageBiodata', Employee::class);
         $schoolUnits = SchoolUnit::query()
             ->orderByDesc('is_active')
-            ->orderBy('code')
+            ->ordered()
             ->get(['id', 'code', 'name', 'is_active']);
         $needsAttendanceGroupOptions = $this->isEmployeeFormOpen
             || $this->isAttendanceGroupFormOpen
@@ -1660,7 +1660,7 @@ class EmployeeManagement extends Component
             'nationalIdNumber.regex' => 'NIK harus terdiri dari tepat 16 digit.',
             'gender.enum' => 'Jenis kelamin tidak valid.',
             'birthDate.before_or_equal' => 'Tanggal lahir tidak boleh melebihi hari ini.',
-            'employmentStatus.enum' => 'Status kepegawaian tidak valid.',
+            'employmentStatus.in' => 'Status kepegawaian tidak valid.',
             'educationLevel.enum' => 'Pendidikan terakhir tidak valid.',
             'maritalStatus.enum' => 'Status pernikahan tidak valid.',
             'childrenCount.integer' => 'Jumlah anak harus berupa bilangan bulat.',
@@ -1925,7 +1925,7 @@ class EmployeeManagement extends Component
             'gender' => ['nullable', Rule::enum(EmployeeGender::class)],
             'birthPlace' => ['nullable', 'string', 'max:100'],
             'birthDate' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.$this->today()],
-            'employmentStatus' => ['nullable', Rule::enum(EmployeeEmploymentStatus::class)],
+            'employmentStatus' => ['nullable', Rule::in(EmployeeEmploymentStatus::inputValues())],
             'educationLevel' => ['nullable', Rule::enum(EmployeeEducationLevel::class)],
             'educationMajor' => ['nullable', 'string', 'max:150'],
             'maritalStatus' => ['nullable', Rule::enum(EmployeeMaritalStatus::class)],

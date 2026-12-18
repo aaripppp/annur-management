@@ -92,6 +92,11 @@
                         <input id="unit-name" type="text" wire:model="name" maxlength="255" class="w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary" placeholder="Contoh: Sekolah Dasar">
                         @error('name') <p class="mt-1 text-body-sm text-error">{{ $message }}</p> @enderror
                     </div>
+                    <div>
+                        <label for="unit-sort-order" class="mb-1 block text-label-md font-label-md text-on-surface">Urutan</label>
+                        <input id="unit-sort-order" type="number" min="1" wire:model="sortOrder" class="w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary" placeholder="Contoh: 1">
+                        @error('sortOrder') <p class="mt-1 text-body-sm text-error">{{ $message }}</p> @enderror
+                    </div>
                     <div class="flex justify-end gap-3 border-t border-outline-variant pt-5">
                         <button type="button" wire:click="closeForm" class="rounded-xl border border-outline-variant px-5 py-2.5 font-label-lg text-on-surface-variant">Batal</button>
                         <button type="submit" wire:loading.attr="disabled" wire:target="save" class="rounded-xl bg-primary px-6 py-2.5 font-label-lg text-on-primary disabled:opacity-60">Simpan</button>

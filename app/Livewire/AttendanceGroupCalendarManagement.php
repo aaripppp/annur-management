@@ -211,7 +211,7 @@ class AttendanceGroupCalendarManagement extends Component
         $this->authorize('viewAny', AttendanceGroupDateRule::class);
         [$start, $end] = $this->calendarBounds();
         $schoolUnitId = $this->validatedSchoolUnitId(false);
-        $units = SchoolUnit::query()->where('is_active', true)->orderBy('name')->orderBy('id')->get();
+        $units = SchoolUnit::query()->where('is_active', true)->ordered()->get();
         $unitLabels = $units->mapWithKeys(fn (SchoolUnit $unit): array => [$unit->id => $unit->displayLabel()])->all();
         $groups = AttendanceGroup::query()
             ->active()

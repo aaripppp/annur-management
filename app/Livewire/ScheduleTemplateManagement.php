@@ -330,7 +330,7 @@ class ScheduleTemplateManagement extends Component
 
         return view('livewire.schedule-template-management', [
             'templates' => $templates,
-            'schoolUnits' => SchoolUnit::query()->orderByDesc('is_active')->orderBy('code')->get(['id', 'code', 'name', 'is_active']),
+            'schoolUnits' => SchoolUnit::query()->orderByDesc('is_active')->ordered()->get(['id', 'code', 'name', 'is_active']),
             'activeShifts' => WorkShift::query()->with('schoolUnit:id,code,name')->active()->orderBy('school_unit_id')->orderBy('code')->get(),
             'employmentTypes' => EmploymentType::options(),
             'weekdayLabels' => self::weekdayLabels(),
