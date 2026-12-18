@@ -154,12 +154,19 @@
             <div class="emp-card emp-daily-hadith__card">
                 <div class="emp-daily-hadith__head">
                     <span class="emp-daily-hadith__icon" aria-hidden="true">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>
                     </span>
-                    <p class="emp-daily-hadith__label">Hadis Hari Ini</p>
+                    <div class="emp-daily-hadith__heading">
+                        <p class="emp-daily-hadith__eyebrow">Daily Reminder</p>
+                        <p class="emp-daily-hadith__title">One Day, One Hadith</p>
+                    </div>
                 </div>
                 <p class="emp-daily-hadith__text">{{ $dailyHadith['text'] }}</p>
-                <p class="emp-daily-hadith__source">{{ $dailyHadith['source_label'] ?? $dailyHadith['source'] }}</p>
+                <div class="emp-daily-hadith__footer">
+                    <span class="emp-daily-hadith__source-pill">{{ $dailyHadith['source_label'] ?? $dailyHadith['source'] }}</span>
+                    <span class="emp-daily-hadith__reflection">Renungan hari ini</span>
+                </div>
+                <span class="emp-daily-hadith__quote" aria-hidden="true">“</span>
                 <span class="emp-daily-hadith__accent" aria-hidden="true">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
                         <path d="M118 2C118 66.065 66.065 118 2 118" stroke="currentColor" stroke-width="1.2"/>
@@ -167,7 +174,6 @@
                         <path d="M118 66C118 94.7188 94.7188 118 66 118" stroke="currentColor" stroke-width="0.9"/>
                     </svg>
                 </span>
-                <span class="emp-daily-hadith__quote" aria-hidden="true">“</span>
             </div>
         </section>
     @endif

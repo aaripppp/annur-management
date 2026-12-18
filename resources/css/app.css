@@ -529,48 +529,62 @@
 /* Daily hadith */
 .employee-shell .emp-daily-hadith {
     position: relative;
-    top: -88px;
-    margin-bottom: -88px;
+    top: -96px;
+    margin-bottom: -96px;
     z-index: 1;
 }
 .employee-shell .emp-daily-hadith__card {
     position: relative;
     overflow: hidden;
-    padding: 16px 18px 16px 16px;
+    padding: 16px 18px 14px 16px;
     border-radius: 22px;
     background: #e4ecdf;
     border: 1px solid #d5e2ce;
     box-shadow: 0 8px 18px rgba(20, 46, 41, 0.04);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
 }
 .employee-shell .emp-daily-hadith__head {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
     position: relative;
     z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
 }
 .employee-shell .emp-daily-hadith__icon {
-    width: 28px;
-    height: 28px;
-    border-radius: 9px;
-    background: rgba(20, 46, 41, 0.07);
-    color: var(--emp-forest);
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: #25443a;
+    color: #d7e8b5;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
 }
-.employee-shell .emp-daily-hadith__label {
+.employee-shell .emp-daily-hadith__heading {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.employee-shell .emp-daily-hadith__eyebrow {
     margin: 0;
     font-size: 10px;
-    line-height: 16px;
+    line-height: 14px;
     font-weight: 700;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: #5c6f63;
+    color: #6b8a78;
+}
+.employee-shell .emp-daily-hadith__title {
+    margin: 0;
+    font-size: 16px;
+    line-height: 21px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--emp-forest);
 }
 .employee-shell .emp-daily-hadith__text {
     margin: 0;
@@ -583,32 +597,55 @@
     padding-right: 18px;
     overflow-wrap: anywhere;
 }
-.employee-shell .emp-daily-hadith__source {
-    margin: 0;
+.employee-shell .emp-daily-hadith__footer {
     position: relative;
     z-index: 1;
-    font-size: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(37, 68, 58, 0.1);
+}
+.employee-shell .emp-daily-hadith__source-pill {
+    min-width: 0;
+    font-size: 10px;
     line-height: 16px;
     font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(37, 68, 58, 0.08);
+    color: #5c6f63;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.employee-shell .emp-daily-hadith__reflection {
+    flex-shrink: 0;
+    font-size: 10px;
+    line-height: 16px;
+    font-weight: 500;
     color: #687a70;
 }
 .employee-shell .emp-daily-hadith__quote {
     position: absolute;
-    top: 8px;
-    right: 16px;
-    font-size: 52px;
+    top: 48px;
+    right: 18px;
+    z-index: 0;
+    font-size: 72px;
     line-height: 1;
     font-family: Georgia, "Times New Roman", serif;
-    color: rgba(20, 46, 41, 0.08);
+    color: rgba(66, 124, 104, 0.16);
     pointer-events: none;
 }
 .employee-shell .emp-daily-hadith__accent {
     position: absolute;
-    right: -6px;
-    bottom: -6px;
-    width: 96px;
-    height: 96px;
-    color: rgba(66, 124, 104, 0.2);
+    top: -18px;
+    right: -18px;
+    z-index: 0;
+    width: 104px;
+    height: 104px;
+    color: rgba(37, 68, 58, 0.09);
     pointer-events: none;
 }
 .employee-shell .emp-daily-hadith__accent svg {
