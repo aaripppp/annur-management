@@ -27,6 +27,10 @@
             ->map(fn ($assignment): string => $assignment->schoolUnit->name)
             ->values();
         $isActive = $user->isActive() && $employee->is_active;
+        $indonesianShortMonths = [1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr', 5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu', 9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des'];
+        $joinedAtLabel = $employee->joined_at === null
+            ? '-'
+            : $employee->joined_at->format('j').' '.($indonesianShortMonths[$employee->joined_at->month] ?? $employee->joined_at->format('M')).' '.$employee->joined_at->format('Y');
     @endphp
 
     <div
@@ -90,6 +94,13 @@
                 </span>
                 <p class="emp-summary-card__label">Masa Kerja</p>
                 <p class="emp-summary-card__value">{{ $employee->tenure_label }}</p>
+            </article>
+            <article class="emp-summary-card">
+                <span class="emp-summary-card__icon" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
+                </span>
+                <p class="emp-summary-card__label">Bergabung Sejak</p>
+                <p class="emp-summary-card__value">{{ $joinedAtLabel }}</p>
             </article>
         </section>
 

@@ -17,8 +17,7 @@
             : null;
         $clockTimezone = (string) config('app.timezone', 'Asia/Jakarta');
         $isDaytime = $serverNow ? (int) $serverNow->format('H') >= 5 && (int) $serverNow->format('H') < 18 : true;
-        $employmentTypeLabel = $employee->employment_type?->label();
-        $metaParts = collect([$employee->position, $employmentTypeLabel])->filter(fn ($value) => filled($value) && $value !== '-')->values();
+        $metaParts = collect([$employee->position])->filter(fn ($value) => filled($value) && $value !== '-')->values();
         $metaLine = $metaParts->isNotEmpty() ? $metaParts->implode(' • ') : null;
         $statusCode = $attendanceStatus['code'] ?? null;
         $statusTone = match ($statusCode) {
