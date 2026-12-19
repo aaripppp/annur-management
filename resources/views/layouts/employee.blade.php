@@ -77,12 +77,11 @@
             let splashEnabled = false;
 
             try {
-                const isAndroid = /android/i.test(navigator.userAgent);
                 const isStandalone = window.matchMedia('(display-mode: standalone)').matches
                     || window.navigator.standalone === true;
                 const alreadyShown = sessionStorage.getItem('annur:employee:splash') === '1';
 
-                if (isAndroid && isStandalone && ! alreadyShown) {
+                if (isStandalone && ! alreadyShown) {
                     sessionStorage.setItem('annur:employee:splash', '1');
                     splashEnabled = true;
                 }
