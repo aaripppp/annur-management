@@ -96,6 +96,11 @@
 
             document.documentElement.classList.add('employee-splash-enabled');
 
+            const MIN_DURATION = 800;
+            const FAILSAFE_DURATION = 2500;
+
+            let renderStart = null;
+            let domReady = false;
             let hidden = false;
 
             const hideSplash = () => {
@@ -116,13 +121,37 @@
                 }, 160);
             };
 
+            const attemptHide = () => {
+                if (hidden || renderStart === null || ! domReady) {
+                    return;
+                }
+
+                const remaining = MIN_DURATION - (performance.now() - renderStart);
+
+                if (remaining <= 0) {
+                    hideSplash();
+                } else {
+                    window.setTimeout(attemptHide, remaining);
+                }
+            };
+
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                renderStart = performance.now();
+                attemptHide();
+            }));
+
+            const markDomReady = () => {
+                domReady = true;
+                attemptHide();
+            };
+
             if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', hideSplash, { once: true });
+                document.addEventListener('DOMContentLoaded', markDomReady, { once: true });
             } else {
-                hideSplash();
+                markDomReady();
             }
 
-            window.setTimeout(hideSplash, 2500);
+            window.setTimeout(hideSplash, FAILSAFE_DURATION);
         })();
     </script>
 
