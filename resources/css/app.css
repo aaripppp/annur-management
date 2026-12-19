@@ -840,7 +840,7 @@
 .employee-shell .emp-capture-modal__camera {
     position: relative; aspect-ratio: 3/4; overflow: hidden; border-radius: 20px; background: #1a2422;
 }
-.employee-shell .emp-capture-modal__media { width: 100%; height: 100%; object-fit: cover; display: block; }
+.employee-shell .emp-capture-modal__media { width: 100%; height: 100%; object-fit: contain; display: block; }
 .employee-shell .emp-capture-modal__media--mirror { transform: scaleX(-1); }
 .employee-shell .emp-capture-modal__camera-loading {
     position: absolute; inset: 0; background: rgba(20, 46, 41, 0.72); color: #f6faf7;
