@@ -72,6 +72,60 @@
         })();
     </script>
 
+    <script>
+        (() => {
+            let splashEnabled = false;
+
+            try {
+                const isAndroid = /android/i.test(navigator.userAgent);
+                const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+                    || window.navigator.standalone === true;
+                const alreadyShown = sessionStorage.getItem('annur:employee:splash') === '1';
+
+                if (isAndroid && isStandalone && ! alreadyShown) {
+                    sessionStorage.setItem('annur:employee:splash', '1');
+                    splashEnabled = true;
+                }
+            } catch (error) {
+                splashEnabled = false;
+            }
+
+            if (! splashEnabled) {
+                return;
+            }
+
+            document.documentElement.classList.add('employee-splash-enabled');
+
+            let hidden = false;
+
+            const hideSplash = () => {
+                if (hidden) {
+                    return;
+                }
+
+                hidden = true;
+                const splash = document.getElementById('employee-splash');
+
+                if (splash) {
+                    splash.classList.add('is-hiding');
+                }
+
+                window.setTimeout(() => {
+                    splash?.remove();
+                    document.documentElement.classList.remove('employee-splash-enabled');
+                }, 160);
+            };
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', hideSplash, { once: true });
+            } else {
+                hideSplash();
+            }
+
+            window.setTimeout(hideSplash, 2500);
+        })();
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -87,6 +141,12 @@
     data-employee-status-bar-style="{{ $employeeStatusBarStyle }}"
     style="--employee-top-color: {{ $employeeTopColor }}; background-color: {{ $employeeTopColor }}"
 >
+    <div id="employee-splash" class="employee-splash" aria-hidden="true">
+        <img class="employee-splash__logo" src="{{ asset('images/annur_logo2.png') }}" alt="" width="100" height="100">
+        <p class="employee-splash__title">annur.</p>
+        <p class="employee-splash__subtitle">EMPLOYEE SPACE</p>
+    </div>
+
     @php
         $profileNotification = session('profile_notification');
         $flashType = is_array($profileNotification)
