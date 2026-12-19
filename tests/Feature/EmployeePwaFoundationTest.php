@@ -41,14 +41,14 @@ it('serves a valid public employee manifest with a constrained identity and scop
     expect($manifest)
         ->toMatchArray([
             'id' => '/pegawai/',
-            'name' => 'Absensi Pegawai ANNUR',
-            'short_name' => 'Absensi ANNUR',
+            'name' => 'Annur Employee Space',
+            'short_name' => 'Annur',
             'start_url' => '/pegawai/beranda?source=pwa',
             'scope' => '/pegawai/',
             'display' => 'standalone',
             'orientation' => 'portrait',
             'theme_color' => '#142e29',
-            'background_color' => '#f4f6f3',
+            'background_color' => '#142e29',
         ])
         ->and($manifest['start_url'])->toStartWith($manifest['scope'])
         ->and(json_encode($manifest))->not->toContain('http://')
@@ -84,7 +84,7 @@ it('serves a conservative versioned service worker that never runtime caches pri
 
     expect($response->headers->get('Cache-Control'))->toContain('no-cache')
         ->and($script)
-        ->toContain("const CACHE_VERSION = 'annur-employee-shell-v1'")
+        ->toContain("const CACHE_VERSION = 'annur-employee-shell-v2'")
         ->toContain("request.method !== 'GET'")
         ->toContain("url.pathname.startsWith('/livewire')")
         ->toContain("request.headers.has('X-Livewire')")

@@ -1,7 +1,7 @@
 {
     "id": "/pegawai/",
-    "name": "Absensi Pegawai ANNUR",
-    "short_name": "Absensi ANNUR",
+    "name": "Annur Employee Space",
+    "short_name": "Annur",
     "description": "Portal pegawai ANNUR untuk mengakses layanan kepegawaian.",
     "lang": "id",
     "dir": "ltr",
@@ -10,7 +10,7 @@
     "display": "standalone",
     "orientation": "portrait",
     "theme_color": "#142e29",
-    "background_color": "#f4f6f3",
+    "background_color": "#142e29",
     "icons": [
         {
             "src": "/pegawai/icons/icon-192.png",

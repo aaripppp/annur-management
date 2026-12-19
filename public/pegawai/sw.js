@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'annur-employee-shell-v1';
+const CACHE_VERSION = 'annur-employee-shell-v2';
 const OFFLINE_URL = '/pegawai/offline.html';
 const PUBLIC_SHELL_ASSETS = [
     OFFLINE_URL,
