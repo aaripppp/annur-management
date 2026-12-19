@@ -96,7 +96,7 @@
 
             document.documentElement.classList.add('employee-splash-enabled');
 
-            const MIN_DURATION = 800;
+            const MIN_DURATION = 1500;
             const FAILSAFE_DURATION = 2500;
 
             let renderStart = null;
