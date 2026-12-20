@@ -22,9 +22,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
+    @include('partials.employee-splash-script')
+
     @vite(['resources/css/app.css', 'resources/js/app.js', 'resources/js/alpine.js'])
 </head>
 <body class="employee-login-page">
+    @include('partials.employee-splash')
+
     @if (session('success'))
         <div
             data-flash-toast
