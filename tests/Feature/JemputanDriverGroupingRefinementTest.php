@@ -428,19 +428,35 @@ it('opens the driver group as a responsive modal and closes it cleanly', functio
     $driver = JemputanDriver::factory()->create(['name' => 'Sopir Modal Grup']);
     groupingRefinementAssignment($driver, $student, $year);
 
-    Livewire::test(JemputanDriverManagement::class)
+    $component = Livewire::test(JemputanDriverManagement::class)
         ->call('viewGroup', $driver->id)
         ->assertSet('isGroupModalOpen', true)
         ->assertSet('isAssignmentModalOpen', false)
         ->assertSet('isDeductionRateModalOpen', false)
-        ->assertSee('role="dialog" aria-modal="true" aria-labelledby="driver-group-title"', false)
+        ->assertSee('role="dialog"', false)
+        ->assertSee('aria-modal="true"', false)
+        ->assertSee('aria-labelledby="driver-group-title"', false)
         ->assertSee('Kelompok Sopir Modal Grup')
         ->assertSee('Anggota Aktif')
         ->assertSee('Riwayat Anggota')
         ->assertSee('2026/2027')
         ->assertSee('SISWA DALAM MODAL')
         ->assertSee('VIII Modal')
-        ->assertSee('overflow-y-auto overscroll-contain', false)
+        ->assertSee('data-group-modal-backdrop', false)
+        ->assertSee('overscroll-none', false)
+        ->assertSee("lockKey: '__annurGroupModalScrollLock'", false)
+        ->assertSee("body.style.position = 'fixed'", false)
+        ->assertSee('requestAnimationFrame(() => window.scrollTo(0, scrollY))', false)
+        ->assertSee('data-group-modal-panel style="max-height: 90dvh" class="flex min-h-0 max-h-[90vh]', false)
+        ->assertSee('data-group-modal-header class="relative flex shrink-0', false)
+        ->assertSee('sm:flex-wrap', false)
+        ->assertSee('data-group-modal-close', false)
+        ->assertSee('absolute right-2 top-2 z-20 inline-flex size-11 shrink-0', false)
+        ->assertSee('data-group-modal-scroll class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y"', false);
+
+    expect(substr_count($component->html(), 'aria-label="Tutup modal kelompok sopir"'))->toBe(1);
+
+    $component
         ->call('closeGroup')
         ->assertSet('isGroupModalOpen', false)
         ->assertSet('selectedDriverId', null)
