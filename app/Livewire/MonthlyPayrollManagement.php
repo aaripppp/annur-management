@@ -12,6 +12,7 @@ use App\Services\PayrollFinalizationService;
 use App\Services\PayrollGenerationService;
 use App\Services\PayrollSlipPublicationService;
 use App\Services\PayrollSlipService;
+use App\Services\PayrollSynchronizationService;
 use App\Support\AttendanceRecapPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
@@ -46,6 +47,24 @@ class MonthlyPayrollManagement extends Component
     public string $search = '';
 
     public bool $isGenerateConfirmationOpen = false;
+
+    #[Locked]
+    public string $bulkSyncConfirmation = '';
+
+    #[Locked]
+    public int $bulkSyncYear = 0;
+
+    #[Locked]
+    public int $bulkSyncMonth = 0;
+
+    #[Locked]
+    public ?int $bulkSyncUnitId = null;
+
+    #[Locked]
+    public string $bulkSyncUnitLabel = '';
+
+    #[Locked]
+    public string $bulkSyncPeriodLabel = '';
 
     /** @var array<string,mixed>|array{} */
     #[Locked]
@@ -205,6 +224,51 @@ class MonthlyPayrollManagement extends Component
         $this->validateGenerationScope();
         $this->isGenerateConfirmationOpen = true;
         $this->resetValidation();
+    }
+
+    public function openAttendanceSyncConfirmation(): void
+    {
+        $this->authorize('manage-payroll');
+        $this->openBulkSyncConfirmation('attendance');
+    }
+
+    public function openPayrollSyncConfirmation(): void
+    {
+        $this->authorize('manage-payroll');
+        $this->openBulkSyncConfirmation('payroll');
+    }
+
+    public function cancelBulkSynchronization(): void
+    {
+        $this->authorize('manage-payroll');
+        $this->resetBulkSyncConfirmation();
+        $this->resetValidation();
+    }
+
+    public function synchronizeAttendance(PayrollSynchronizationService $service): void
+    {
+        $this->authorize('manage-payroll');
+        $this->ensureBulkSyncConfirmation('attendance');
+        $result = $service->synchronizeAttendance(
+            $this->actor(),
+            $this->bulkSyncYear,
+            $this->bulkSyncMonth,
+            $this->bulkSyncUnitId,
+        );
+        $this->completeBulkSynchronization($result, 'Absensi');
+    }
+
+    public function synchronizePayrollConfiguration(PayrollSynchronizationService $service): void
+    {
+        $this->authorize('manage-payroll');
+        $this->ensureBulkSyncConfirmation('payroll');
+        $result = $service->synchronizePayrollConfiguration(
+            $this->actor(),
+            $this->bulkSyncYear,
+            $this->bulkSyncMonth,
+            $this->bulkSyncUnitId,
+        );
+        $this->completeBulkSynchronization($result, 'Payroll');
     }
 
     public function closeGenerateConfirmation(): void
@@ -783,6 +847,7 @@ class MonthlyPayrollManagement extends Component
         $this->authorize('manage-payroll');
         $this->resetPage();
         $this->isGenerateConfirmationOpen = false;
+        $this->resetBulkSyncConfirmation();
         $this->generateResult = [];
         $this->resetSelection();
         $this->closeFinalizeConfirmation();
@@ -806,6 +871,53 @@ class MonthlyPayrollManagement extends Component
         );
         $this->bankTransferExportPreview = $preview;
         $this->frozenBankTransferExportVersions = $preview['versions'];
+    }
+
+    private function openBulkSyncConfirmation(string $type): void
+    {
+        $scope = $this->validateGenerationScope();
+        $period = AttendanceRecapPeriod::forMonth((int) $scope['year'], (int) $scope['month']);
+        $unitId = $scope['unitFilter'] === '' ? null : (int) $scope['unitFilter'];
+        $unit = $unitId === null ? null : SchoolUnit::query()->findOrFail($unitId);
+
+        $this->bulkSyncConfirmation = $type;
+        $this->bulkSyncYear = $period->year;
+        $this->bulkSyncMonth = $period->month;
+        $this->bulkSyncUnitId = $unitId;
+        $this->bulkSyncUnitLabel = $unit?->displayLabel() ?? 'Semua Unit';
+        $this->bulkSyncPeriodLabel = $this->periodLabel($period);
+        $this->resetValidation();
+    }
+
+    private function ensureBulkSyncConfirmation(string $type): void
+    {
+        if ($this->bulkSyncConfirmation !== $type || $this->bulkSyncYear < 1 || $this->bulkSyncMonth < 1) {
+            throw ValidationException::withMessages([
+                'payroll' => 'Konfirmasi sinkronisasi tidak valid. Buka kembali dialog sinkronisasi.',
+            ]);
+        }
+    }
+
+    /** @param array{updated_count:int,unchanged_count:int,skipped_count:int} $result */
+    private function completeBulkSynchronization(array $result, string $type): void
+    {
+        $this->resetBulkSyncConfirmation();
+        $this->resetValidation();
+        $this->dispatch(
+            'annur-toast',
+            message: "Sinkronisasi {$type} selesai: {$result['updated_count']} diperbarui, {$result['unchanged_count']} tidak berubah, {$result['skipped_count']} dilewati.",
+            type: 'success',
+        );
+    }
+
+    private function resetBulkSyncConfirmation(): void
+    {
+        $this->bulkSyncConfirmation = '';
+        $this->bulkSyncYear = 0;
+        $this->bulkSyncMonth = 0;
+        $this->bulkSyncUnitId = null;
+        $this->bulkSyncUnitLabel = '';
+        $this->bulkSyncPeriodLabel = '';
     }
 
     /** @return list<int> */

@@ -6,6 +6,7 @@ use App\Models\AttendanceGroup;
 use App\Models\Employee;
 use App\Models\EmployeeAttendance;
 use App\Models\EmployeeWorkSchedule;
+use App\Models\ScheduleTemplateDay;
 use App\Models\SchoolUnit;
 use App\Models\User;
 use App\Models\WorkShift;
@@ -154,7 +155,7 @@ it('rejects invalid late tolerance in the Livewire form without creating a shift
     'over maximum' => ['1441', 'between'],
 ]);
 
-it('loads and updates the actual tolerance without changing locked identity time or historical attendance', function () {
+it('edits every field on a shift with only attendance history while preserving the attendance snapshot', function () {
     $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
     $unit = SchoolUnit::factory()->create();
     $otherUnit = SchoolUnit::factory()->create();
@@ -179,7 +180,7 @@ it('loads and updates the actual tolerance without changing locked identity time
         ->set('schoolUnitId', (string) $otherUnit->id)
         ->set('startTime', '09:00')
         ->set('endTime', '18:00')
-        ->set('endsNextDay', true)
+        ->set('endsNextDay', false)
         ->call('save')
         ->assertHasNoErrors();
 
@@ -188,9 +189,9 @@ it('loads and updates the actual tolerance without changing locked identity time
     expect($shift->name)->toBe('Shift Baru')
         ->and($shift->code)->toBe('SHIFT-BARU')
         ->and($shift->late_tolerance_minutes)->toBe(20)
-        ->and($shift->school_unit_id)->toBe($unit->id)
-        ->and($shift->start_time)->toBe('07:00:00')
-        ->and($shift->end_time)->toBe('16:00:00')
+        ->and($shift->school_unit_id)->toBe($otherUnit->id)
+        ->and($shift->start_time)->toBe('09:00')
+        ->and($shift->end_time)->toBe('18:00')
         ->and($shift->ends_next_day)->toBeFalse()
         ->and($attendance->fresh()?->late_tolerance_minutes)->toBe(15);
 });
@@ -415,10 +416,6 @@ it('preserves shift identity configuration and historical relations after metada
         ->call('edit', $shift->id)
         ->set('name', 'Nama Baru')
         ->set('code', 'KODE-BARU')
-        ->set('schoolUnitId', '')
-        ->set('startTime', '09:00')
-        ->set('endTime', '18:00')
-        ->set('endsNextDay', true)
         ->call('save')
         ->assertHasNoErrors();
 
@@ -430,6 +427,8 @@ it('preserves shift identity configuration and historical relations after metada
         ->and($shift->end_time)->toBe('16:00:00')
         ->and($shift->ends_next_day)->toBeFalse()
         ->and($shift->is_active)->toBeFalse()
+        ->and($shift->name)->toBe('Nama Baru')
+        ->and($shift->code)->toBe('KODE-BARU')
         ->and($schedule->fresh()->work_shift_id)->toBe($shift->id)
         ->and($attendance->fresh()->work_shift_id)->toBe($shift->id)
         ->and(DB::table('attendance_group_allowed_shifts')
@@ -463,8 +462,6 @@ it('confirms shift status changes without changing historical schedules or atten
         ->test(WorkShiftManagement::class)
         ->call('edit', $shift->id)
         ->set('name', 'Nama Baru')
-        ->set('startTime', '09:00')
-        ->set('endTime', '18:00')
         ->call('save')
         ->call('openStatusConfirmation', $shift->id)
         ->assertSet('isStatusConfirmationOpen', true)
@@ -612,4 +609,80 @@ it('rejects direct Livewire access and actions from TU Unit', function () {
     Livewire::actingAs($tu)
         ->test(WorkShiftManagement::class)
         ->assertForbidden();
+});
+
+it('rejects a time change on a shift referenced by schedule configuration with a friendly error', function () {
+    $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+    $schedule = EmployeeWorkSchedule::factory()->create();
+    $shift = $schedule->workShift;
+
+    Livewire::actingAs($admin)
+        ->test(WorkShiftManagement::class)
+        ->call('edit', $shift->id)
+        ->set('startTime', '09:00')
+        ->set('endTime', '18:00')
+        ->call('save')
+        ->assertHasErrors(['startTime']);
+
+    expect($shift->fresh()->start_time)->toBe('07:00:00');
+});
+
+it('rejects moving a shift to a unit that is incompatible with its schedule dependencies', function () {
+    $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+    $unitA = SchoolUnit::factory()->create();
+    $unitB = SchoolUnit::factory()->create();
+    $shift = WorkShift::factory()->forUnit($unitA)->create([
+        'code' => 'SHIFT-UNIT',
+        'start_time' => '07:00:00',
+        'end_time' => '16:00:00',
+    ]);
+    EmployeeWorkSchedule::factory()->create([
+        'school_unit_id' => $unitA->id,
+        'work_shift_id' => $shift->id,
+    ]);
+
+    Livewire::actingAs($admin)
+        ->test(WorkShiftManagement::class)
+        ->call('edit', $shift->id)
+        ->set('schoolUnitId', (string) $unitB->id)
+        ->call('save')
+        ->assertHasErrors(['schoolUnitId']);
+
+    expect($shift->fresh()->school_unit_id)->toBe($unitA->id);
+});
+
+it('allows moving a shift to global scope when only attendance history references it', function () {
+    $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+    $unit = SchoolUnit::factory()->create();
+    $shift = WorkShift::factory()->forUnit($unit)->create([
+        'code' => 'SHIFT-UNIT',
+        'start_time' => '07:00:00',
+        'end_time' => '16:00:00',
+    ]);
+    EmployeeAttendance::factory()->selectedShift($shift)->create();
+
+    Livewire::actingAs($admin)
+        ->test(WorkShiftManagement::class)
+        ->call('edit', $shift->id)
+        ->set('schoolUnitId', '')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($shift->fresh()->school_unit_id)->toBeNull();
+});
+
+it('keeps the time range guard for schedule template days', function () {
+    $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+    $shift = WorkShift::factory()->create(['start_time' => '07:00:00', 'end_time' => '16:00:00']);
+    ScheduleTemplateDay::factory()->create(['work_shift_id' => $shift->id]);
+
+    Livewire::actingAs($admin)
+        ->test(WorkShiftManagement::class)
+        ->call('edit', $shift->id)
+        ->set('startTime', '09:00')
+        ->set('endTime', '18:00')
+        ->call('save')
+        ->assertHasErrors(['startTime']);
+
+    expect($shift->fresh()->start_time)->toBe('07:00:00');
 });

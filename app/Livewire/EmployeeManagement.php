@@ -1228,7 +1228,9 @@ class EmployeeManagement extends Component
             || $this->isAttendanceGroupFormOpen
             || $this->isAttendanceGroupConfirmOpen;
 
-        $employees = $this->filteredEmployeeQuery($today)
+        $filteredEmployees = $this->filteredEmployeeQuery($today);
+        $employeeStatistics = $this->employeeStatistics((clone $filteredEmployees)->reorder());
+        $employees = (clone $filteredEmployees)
             ->select([
                 'id',
                 'user_id',
@@ -1317,6 +1319,7 @@ class EmployeeManagement extends Component
 
         return view('livewire.employee-management', [
             'employees' => $employees,
+            'employeeStatistics' => $employeeStatistics,
             'selectedEmployee' => $selectedEmployee,
             'statusEmployee' => $statusEmployee,
             'schoolUnits' => $schoolUnits,
@@ -1391,6 +1394,30 @@ class EmployeeManagement extends Component
             ->orderByDesc('is_active')
             ->orderByDesc('created_at')
             ->orderByDesc('id');
+    }
+
+    /**
+     * @param  Builder<Employee>  $query
+     * @return array{total:int,male:int,female:int,active:int,inactive:int}
+     */
+    private function employeeStatistics(Builder $query): array
+    {
+        $statistics = $query
+            ->selectRaw('COUNT(*) AS total')
+            ->selectRaw('SUM(CASE WHEN gender = ? THEN 1 ELSE 0 END) AS male', [EmployeeGender::Male->value])
+            ->selectRaw('SUM(CASE WHEN gender = ? THEN 1 ELSE 0 END) AS female', [EmployeeGender::Female->value])
+            ->selectRaw('SUM(CASE WHEN is_active = ? THEN 1 ELSE 0 END) AS active', [true])
+            ->selectRaw('SUM(CASE WHEN is_active = ? THEN 1 ELSE 0 END) AS inactive', [false])
+            ->toBase()
+            ->first();
+
+        return [
+            'total' => (int) ($statistics?->total ?? 0),
+            'male' => (int) ($statistics?->male ?? 0),
+            'female' => (int) ($statistics?->female ?? 0),
+            'active' => (int) ($statistics?->active ?? 0),
+            'inactive' => (int) ($statistics?->inactive ?? 0),
+        ];
     }
 
     private function exportFilenameSuffix(?SchoolUnit $unit): string

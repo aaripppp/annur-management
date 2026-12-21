@@ -50,7 +50,7 @@
 
             <div class="rounded-xl border border-outline-variant bg-surface-container-lowest p-4">
                 <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                    <label class="text-label-sm text-on-surface-variant">CARI PEGAWAI<input type="search" wire:model.live.debounce.300ms="search" class="mt-1 w-full rounded-lg border-outline-variant" placeholder="Nama atau nomor..."></label>
+                    <label class="text-label-sm text-on-surface-variant">CARI PEGAWAI<input type="search" wire:model.live.debounce.300ms="search" class="mt-1 w-full rounded-lg border-outline-variant" placeholder="Nama atau NIP pegawai..."></label>
                     <label class="text-label-sm text-on-surface-variant">UNIT<select wire:model.live="unitFilter" class="mt-1 w-full rounded-lg border-outline-variant"><option value="">Semua Unit</option>@foreach($schoolUnits as $unit)<option value="{{ $unit->id }}">{{ $unit->displayLabel() }}</option>@endforeach</select></label>
                     <label class="text-label-sm text-on-surface-variant">JENIS PEGAWAI<select wire:model.live="employmentTypeFilter" class="mt-1 w-full rounded-lg border-outline-variant"><option value="">Semua Jenis</option>@foreach($employmentTypes as $value => $label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></label>
                     <label class="text-label-sm text-on-surface-variant">POSISI / JABATAN<input type="search" wire:model.live.debounce.300ms="positionFilter" class="mt-1 w-full rounded-lg border-outline-variant" placeholder="Filter teks posisi..."></label>

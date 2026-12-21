@@ -188,3 +188,67 @@ it('preserves historical shift time and rejects inactive shifts for new schedule
     ))->toThrow(ValidationException::class)
         ->and(EmployeeWorkSchedule::query()->where('work_shift_id', $inactive->id)->count())->toBe(0);
 });
+
+it('rejects a time change through the service when schedule configs reference the shift', function () {
+    $service = app(WorkShiftService::class);
+    $shift = WorkShift::factory()->create(['start_time' => '07:00:00', 'end_time' => '16:00:00']);
+    EmployeeWorkSchedule::factory()->create(['work_shift_id' => $shift->id]);
+
+    expect(fn () => $service->updateMetadata(
+        $shift->id,
+        $shift->code,
+        $shift->name,
+        15,
+        '09:00',
+        '18:00',
+        false,
+        null,
+    ))->toThrow(ValidationException::class);
+
+    expect($shift->fresh()->start_time)->toBe('07:00:00');
+});
+
+it('updates time through the service when only attendance history references the shift', function () {
+    $service = app(WorkShiftService::class);
+    $shift = WorkShift::factory()->create(['start_time' => '07:00:00', 'end_time' => '16:00:00']);
+    EmployeeAttendance::factory()->selectedShift($shift)->create();
+
+    $updated = $service->updateMetadata(
+        $shift->id,
+        $shift->code,
+        $shift->name,
+        15,
+        '09:00',
+        '18:00',
+        false,
+        null,
+    );
+
+    expect($updated->start_time)->toBe('09:00')
+        ->and($updated->end_time)->toBe('18:00')
+        ->and($shift->fresh()->start_time)->toBe('09:00');
+});
+
+it('rejects a unit change through the service when dependencies are incompatible', function () {
+    $service = app(WorkShiftService::class);
+    $unitA = SchoolUnit::factory()->create();
+    $unitB = SchoolUnit::factory()->create();
+    $shift = WorkShift::factory()->forUnit($unitA)->create(['code' => 'SHIFT-UNIT']);
+    EmployeeWorkSchedule::factory()->create([
+        'school_unit_id' => $unitA->id,
+        'work_shift_id' => $shift->id,
+    ]);
+
+    expect(fn () => $service->updateMetadata(
+        $shift->id,
+        $shift->code,
+        $shift->name,
+        15,
+        '07:00',
+        '16:00',
+        false,
+        $unitB->id,
+    ))->toThrow(ValidationException::class);
+
+    expect($shift->fresh()->school_unit_id)->toBe($unitA->id);
+});

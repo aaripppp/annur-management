@@ -1649,3 +1649,120 @@ it('keeps existing report and export projection contracts backward compatible', 
             'report_total_alfa',
         ]);
 });
+
+it('projects late attendance from immutable snapshots after corrections and aggregates by day or Satpam session', function () {
+    $general = recap2dEmployee(['name' => 'Guru Late Projection']);
+
+    foreach ([
+        ['2026-12-01', '07:09:00', 10],
+        ['2026-12-02', '07:10:00', 10],
+        ['2026-12-03', '07:11:00', 10],
+        ['2026-12-04', '07:01:00', 0],
+    ] as [$date, $checkIn, $tolerance]) {
+        EmployeeAttendance::factory()->create([
+            'employee_id' => $general->id,
+            'work_date' => $date,
+            'occurrence_key' => EmployeeAttendance::regularOccurrenceKey($date),
+            'scheduled_start_at' => "{$date} 07:00:00",
+            'scheduled_end_at' => "{$date} 16:00:00",
+            'late_tolerance_minutes' => $tolerance,
+            'check_in_at' => "{$date} {$checkIn}",
+            'check_out_at' => $date === '2026-12-03' ? null : "{$date} 16:00:00",
+        ]);
+    }
+
+    $firstGeneralShift = WorkShift::factory()->create([
+        'code' => 'GENERAL-LATE-1',
+        'start_time' => '08:00:00',
+        'end_time' => '10:00:00',
+        'late_tolerance_minutes' => 0,
+    ]);
+    $secondGeneralShift = WorkShift::factory()->create([
+        'code' => 'GENERAL-LATE-2',
+        'start_time' => '11:00:00',
+        'end_time' => '13:00:00',
+        'late_tolerance_minutes' => 0,
+    ]);
+    EmployeeAttendance::factory()->selectedShift($firstGeneralShift, '2026-12-05')->create([
+        'employee_id' => $general->id,
+        'late_tolerance_minutes' => 0,
+        'check_in_at' => '2026-12-05 08:01:00',
+        'check_out_at' => '2026-12-05 10:00:00',
+    ]);
+    EmployeeAttendance::factory()->selectedShift($secondGeneralShift, '2026-12-05')->create([
+        'employee_id' => $general->id,
+        'late_tolerance_minutes' => 0,
+        'check_in_at' => '2026-12-05 11:01:00',
+        'check_out_at' => '2026-12-05 13:00:00',
+    ]);
+
+    $correctedAttendance = EmployeeAttendance::factory()->create([
+        'employee_id' => $general->id,
+        'work_date' => '2026-12-06',
+        'occurrence_key' => EmployeeAttendance::regularOccurrenceKey('2026-12-06'),
+        'scheduled_start_at' => '2026-12-06 07:00:00',
+        'scheduled_end_at' => '2026-12-06 16:00:00',
+        'late_tolerance_minutes' => 0,
+        'check_in_at' => '2026-12-06 07:01:00',
+    ]);
+    EmployeeAttendanceSessionCorrection::query()->create([
+        'employee_id' => $general->id,
+        'work_date' => '2026-12-06',
+        'occurrence_key' => $correctedAttendance->occurrence_key,
+        'employee_attendance_id' => $correctedAttendance->id,
+        'attendance_source' => AttendanceSource::RegularSchedule,
+        'target_origin' => AttendanceSessionTargetOrigin::ActualAttendance,
+        'administrative_status' => AdministrativeAttendanceStatus::Sick,
+        'reason' => 'Koreksi final tidak telat.',
+        'scheduled_start_at' => $correctedAttendance->scheduled_start_at,
+        'scheduled_end_at' => $correctedAttendance->scheduled_end_at,
+    ]);
+    EmployeeAttendanceDailyDecision::query()->create([
+        'employee_id' => $general->id,
+        'work_date' => '2026-12-07',
+        'administrative_status' => AdministrativeAttendanceStatus::Present,
+        'reason' => 'Hadir virtual tanpa check-in.',
+    ]);
+
+    $satpam = recap2dEmployee(['name' => 'Satpam Late Projection']);
+    recap2dSatpam($satpam);
+    $morning = WorkShift::factory()->create([
+        'code' => 'SATPAM-LATE-PAGI',
+        'start_time' => '07:00:00',
+        'end_time' => '15:00:00',
+        'late_tolerance_minutes' => 15,
+    ]);
+    $overnight = WorkShift::factory()->overnight()->create([
+        'code' => 'SATPAM-LATE-MALAM',
+        'start_time' => '23:00:00',
+        'end_time' => '07:00:00',
+        'late_tolerance_minutes' => 15,
+    ]);
+    recap2dSession($satpam, $morning, '2026-12-08', '2026-12-08 07:16:00', '2026-12-08 15:00:00');
+    $correctedSatpam = recap2dSession($satpam, $overnight, '2026-12-08', '2026-12-08 23:16:00', '2026-12-09 07:00:00');
+    recap2dSessionCorrection($satpam, $overnight, '2026-12-08', AdministrativeAttendanceStatus::Permitted, $correctedSatpam);
+    recap2dSession($satpam, $morning, '2026-12-09', '2026-12-09 07:16:00');
+    recap2dSession($satpam, $overnight, '2026-12-09', '2026-12-09 23:16:00', '2026-12-10 07:00:00');
+    $morning->update(['late_tolerance_minutes' => 60]);
+    $overnight->update(['late_tolerance_minutes' => 60]);
+
+    $rows = collect(app(AttendanceRecapService::class)->report(recap2dActor(), 2026, 12)['employees']->items());
+    $generalRow = $rows->firstWhere('employee.id', $general->id);
+    $satpamRow = $rows->firstWhere('employee.id', $satpam->id);
+
+    expect(collect(['2026-12-01', '2026-12-02'])->map(fn (string $date): bool => $generalRow['cells'][$date]['is_late'])->all())
+        ->toBe([false, false])
+        ->and($generalRow['cells']['2026-12-03']['is_late'])->toBeTrue()
+        ->and($generalRow['cells']['2026-12-03']['has_missing_checkout'])->toBeTrue()
+        ->and($generalRow['cells']['2026-12-04']['is_late'])->toBeTrue()
+        ->and(collect($generalRow['cells']['2026-12-05']['report_session_entries'])->where('is_late', true))->toHaveCount(2)
+        ->and($generalRow['cells']['2026-12-06']['is_late'])->toBeFalse()
+        ->and($generalRow['cells']['2026-12-07']['is_late'])->toBeFalse()
+        ->and($generalRow['report_total_late'])->toBe(3)
+        ->and($satpamRow['cells']['2026-12-08']['is_late'])->toBeTrue()
+        ->and(collect($satpamRow['cells']['2026-12-08']['report_session_entries'])->pluck('is_late')->all())->toBe([true, false])
+        ->and(collect($satpamRow['cells']['2026-12-09']['report_session_entries'])->where('is_late', true))->toHaveCount(2)
+        ->and($satpamRow['report_total_late'])->toBe(3)
+        ->and($satpamRow['report_total_hadir'])->toBe(3)
+        ->and($satpamRow['report_total_izin'])->toBe(1);
+});

@@ -31,11 +31,13 @@
         </div>
     </div>
 
+    <x-employee-statistics :statistics="$employeeStatistics" />
+
     <section class="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
         <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             <label class="block text-label-sm text-on-surface-variant">
                 PENCARIAN
-                <input type="search" wire:model.live.debounce.300ms="search" class="mt-1 w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary" placeholder="Nama, nomor, jabatan...">
+                <input type="search" wire:model.live.debounce.300ms="search" class="mt-1 w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary" placeholder="Nama atau NIP pegawai...">
             </label>
             <label class="block text-label-sm text-on-surface-variant">
                 JENIS PEGAWAI

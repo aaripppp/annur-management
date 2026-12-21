@@ -364,9 +364,7 @@ trait ManagesEmployeePayrollAndBank
     {
         return PayrollComponent::query()
             ->where('is_active', true)
-            ->orderBy('type')
             ->orderBy('sort_order')
-            ->orderBy('name')
             ->orderBy('id')
             ->get();
     }
@@ -378,7 +376,12 @@ trait ManagesEmployeePayrollAndBank
             ->where('employee_id', $employee->id)
             ->whereHas('payrollComponent', fn ($query) => $query->where('is_active', false))
             ->with('payrollComponent')
-            ->get();
+            ->get()
+            ->sortBy(fn (EmployeePayrollComponent $configuration): array => [
+                $configuration->payrollComponent->sort_order,
+                $configuration->payroll_component_id,
+            ])
+            ->values();
     }
 
     protected function canManagePayroll(): bool

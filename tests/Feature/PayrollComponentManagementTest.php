@@ -12,8 +12,10 @@ use App\Models\Payroll;
 use App\Models\PayrollComponent;
 use App\Models\PayrollItem;
 use App\Models\User;
+use App\Services\PayrollComponentOrderService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 function payroll04ComponentUser(string $role = User::ROLE_SUPER_ADMIN, array $overrides = []): User
@@ -139,7 +141,6 @@ it('creates a component with an automatic code', function () {
         ->set('calculationMethod', PayrollCalculationMethod::FixedMonthly->value)
         ->set('tuCanInputQuantity', false)
         ->set('isActive', true)
-        ->set('sortOrder', 12)
         ->call('save')
         ->assertHasNoErrors()
         ->assertSet('isFormOpen', false);
@@ -151,7 +152,7 @@ it('creates a component with an automatic code', function () {
         ->and($component->type)->toBe(PayrollComponentType::Earning)
         ->and($component->calculation_method)->toBe(PayrollCalculationMethod::FixedMonthly)
         ->and($component->tu_can_input_quantity)->toBeFalse()
-        ->and($component->sort_order)->toBe(12)
+        ->and($component->sort_order)->toBe(1)
         ->and($component->is_active)->toBeTrue();
 });
 
@@ -256,9 +257,8 @@ it('rejects invalid types methods and required fields', function () {
         ->set('name', 'Komponen Invalid')
         ->set('type', 'invalid')
         ->set('calculationMethod', 'invalid')
-        ->set('sortOrder', 65536)
         ->call('save')
-        ->assertHasErrors(['type', 'calculationMethod', 'sortOrder']);
+        ->assertHasErrors(['type', 'calculationMethod']);
 
     expect(PayrollComponent::query()->count())->toBe(0);
 });
@@ -319,7 +319,6 @@ it('edits type and method for a used component and normalizes configuration fiel
         ->set('type', PayrollComponentType::Deduction->value)
         ->set('calculationMethod', PayrollCalculationMethod::ManualQuantityXRate->value)
         ->set('tuCanInputQuantity', true)
-        ->set('sortOrder', 42)
         ->call('save')
         ->assertHasNoErrors()
         ->assertSet('isFormOpen', false);
@@ -330,7 +329,7 @@ it('edits type and method for a used component and normalizes configuration fiel
         ->and($component->type)->toBe(PayrollComponentType::Deduction)
         ->and($component->calculation_method)->toBe(PayrollCalculationMethod::ManualQuantityXRate)
         ->and($component->tu_can_input_quantity)->toBeTrue()
-        ->and($component->sort_order)->toBe(42)
+        ->and($component->sort_order)->toBe(1)
         ->and($configuration->fresh()->rate)->toBe('12500.00')
         ->and($configuration->fresh()->fixed_amount)->toBeNull();
 });
@@ -653,27 +652,25 @@ it('searches by name and code and filters by type and status', function () {
         ->assertDontSee('Gaji Lama');
 });
 
-it('orders active components before inactive components then newest first and paginates ten per page', function () {
+it('orders components by the configured global order and paginates ten per page', function () {
     $actor = User::factory()->adminPayroll()->create();
-    $oldest = PayrollComponent::factory()->create(['name' => 'Komponen Tertua']);
-    $oldest->forceFill(['created_at' => now()->subDays(2)])->saveQuietly();
+    $oldest = PayrollComponent::factory()->create(['name' => 'Komponen Tertua', 'sort_order' => 1]);
 
     $components = [];
 
     for ($index = 1; $index <= 11; $index++) {
-        $components[] = PayrollComponent::factory()->create(['name' => 'Komponen '.$index]);
+        $components[] = PayrollComponent::factory()->create(['name' => 'Komponen '.$index, 'sort_order' => $index + 1]);
     }
 
-    $latest = end($components);
     $newestInactive = PayrollComponent::factory()->create([
         'name' => 'Komponen Nonaktif Terbaru',
         'is_active' => false,
+        'sort_order' => 13,
     ]);
-    $newestInactive->forceFill(['created_at' => now()->addDay()])->saveQuietly();
     $livewire = Livewire::actingAs($actor)->test(PayrollComponentManagement::class);
     $firstPage = $livewire->viewData('components');
 
-    expect($firstPage->first()->id)->toBe($latest->id)
+    expect($firstPage->first()->id)->toBe($oldest->id)
         ->and($firstPage->count())->toBe(10)
         ->and($firstPage->firstItem())->toBe(1)
         ->and($firstPage->pluck('id'))->not->toContain($newestInactive->id);
@@ -683,12 +680,138 @@ it('orders active components before inactive components then newest first and pa
 
     expect($secondPage->count())->toBe(3)
         ->and($secondPage->firstItem())->toBe(11)
-        ->and($secondPage->pluck('id')->all())->toContain($oldest->id)
         ->and($secondPage->last()->id)->toBe($newestInactive->id);
 
     $livewire->set('search', 'Komponen 1');
 
     expect($livewire->viewData('components')->currentPage())->toBe(1);
+});
+
+it('reorders both groups densely and synchronizes only draft unpaid snapshots', function () {
+    $actor = payroll04ComponentUser(User::ROLE_ADMIN_PAYROLL);
+    $earningA = PayrollComponent::factory()->create(['type' => PayrollComponentType::Earning, 'sort_order' => 1]);
+    $earningB = PayrollComponent::factory()->create(['type' => PayrollComponentType::Earning, 'sort_order' => 2, 'is_active' => false]);
+    $deductionA = PayrollComponent::factory()->create(['type' => PayrollComponentType::Deduction, 'sort_order' => 3]);
+    $deductionB = PayrollComponent::factory()->create(['type' => PayrollComponentType::Deduction, 'sort_order' => 4]);
+    $draft = Payroll::factory()->create(['status' => PayrollStatus::Draft, 'payment_status' => PayrollPaymentStatus::Unpaid]);
+    $final = Payroll::factory()->create(['status' => PayrollStatus::Final, 'payment_status' => PayrollPaymentStatus::Unpaid]);
+    $paid = Payroll::factory()->create(['status' => PayrollStatus::Final, 'payment_status' => PayrollPaymentStatus::Paid]);
+    $components = [$earningA, $earningB, $deductionA, $deductionB];
+    $draftItems = collect();
+    $finalItems = collect();
+    $paidItems = collect();
+
+    foreach ($components as $component) {
+        $attributes = [
+            'payroll_component_id' => $component->id,
+            'component_name' => 'Snapshot '.$component->id,
+            'component_type' => $component->type,
+            'calculation_method' => PayrollCalculationMethod::ManualQuantityXRate,
+            'sort_order' => $component->sort_order,
+            'quantity' => '2.00',
+            'rate' => '125.00',
+            'amount' => '250.00',
+        ];
+        $draftItems->push(PayrollItem::factory()->create(['payroll_id' => $draft->id, ...$attributes]));
+        $finalItems->push(PayrollItem::factory()->create(['payroll_id' => $final->id, ...$attributes]));
+        $paidItems->push(PayrollItem::factory()->create(['payroll_id' => $paid->id, ...$attributes]));
+    }
+
+    $financialBefore = $draftItems->mapWithKeys(fn (PayrollItem $item): array => [$item->id => $item->only([
+        'component_name',
+        'component_type',
+        'calculation_method',
+        'quantity',
+        'rate',
+        'amount',
+    ])]);
+    $service = app(PayrollComponentOrderService::class);
+    $state = $service->modalState($actor);
+
+    $service->reorder(
+        $actor,
+        [$earningB->id, $earningA->id],
+        [$deductionB->id, $deductionA->id],
+        $state['version'],
+    );
+
+    expect(PayrollComponent::query()->orderBy('sort_order')->pluck('id')->all())
+        ->toBe([$earningB->id, $earningA->id, $deductionB->id, $deductionA->id])
+        ->and($earningB->fresh()->is_active)->toBeFalse()
+        ->and($draftItems->map(fn (PayrollItem $item): int => $item->fresh()->sort_order)->all())->toBe([2, 1, 4, 3])
+        ->and($finalItems->map(fn (PayrollItem $item): int => $item->fresh()->sort_order)->all())->toBe([1, 2, 3, 4])
+        ->and($paidItems->map(fn (PayrollItem $item): int => $item->fresh()->sort_order)->all())->toBe([1, 2, 3, 4]);
+
+    foreach ($draftItems as $item) {
+        expect($item->fresh()->only(array_keys($financialBefore[$item->id])))->toBe($financialBefore[$item->id]);
+    }
+});
+
+it('rejects invalid cross-group missing duplicate and stale order submissions', function () {
+    $actor = payroll04ComponentUser(User::ROLE_ADMIN_PAYROLL);
+    $earning = PayrollComponent::factory()->create(['type' => PayrollComponentType::Earning, 'sort_order' => 1]);
+    $deduction = PayrollComponent::factory()->create(['type' => PayrollComponentType::Deduction, 'sort_order' => 2]);
+    $service = app(PayrollComponentOrderService::class);
+    $state = $service->modalState($actor);
+
+    expect(fn () => $service->reorder($actor, [$earning->id, $earning->id], [$deduction->id], $state['version']))
+        ->toThrow(ValidationException::class)
+        ->and(fn () => $service->reorder($actor, [$deduction->id], [$earning->id], $state['version']))
+        ->toThrow(ValidationException::class)
+        ->and(fn () => $service->reorder($actor, [], [$deduction->id], $state['version']))
+        ->toThrow(ValidationException::class);
+
+    $earning->update(['name' => 'Berubah bersamaan']);
+
+    expect(fn () => $service->reorder($actor, [$earning->id], [$deduction->id], $state['version']))
+        ->toThrow(ValidationException::class, 'telah berubah');
+});
+
+it('appends new components and components moved to another type at the end of their group', function () {
+    $actor = payroll04ComponentUser(User::ROLE_ADMIN_PAYROLL);
+    $earning = PayrollComponent::factory()->create(['type' => PayrollComponentType::Earning, 'sort_order' => 1]);
+    $deduction = PayrollComponent::factory()->create(['type' => PayrollComponentType::Deduction, 'sort_order' => 2]);
+
+    Livewire::actingAs($actor)
+        ->test(PayrollComponentManagement::class)
+        ->call('openCreate')
+        ->set('name', 'Pendapatan Baru')
+        ->set('type', PayrollComponentType::Earning->value)
+        ->set('calculationMethod', PayrollCalculationMethod::FixedMonthly->value)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $newEarning = PayrollComponent::query()->where('name', 'Pendapatan Baru')->firstOrFail();
+
+    expect([$earning->fresh()->sort_order, $newEarning->sort_order, $deduction->fresh()->sort_order])->toBe([1, 2, 3]);
+
+    Livewire::actingAs($actor)
+        ->test(PayrollComponentManagement::class)
+        ->call('edit', $earning->id)
+        ->set('type', PayrollComponentType::Deduction->value)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($newEarning->fresh()->sort_order)->toBe(1)
+        ->and($deduction->fresh()->sort_order)->toBe(2)
+        ->and($earning->fresh()->sort_order)->toBe(3);
+});
+
+it('opens and cancels the order modal without persisting local changes', function () {
+    $actor = payroll04ComponentUser(User::ROLE_ADMIN_PAYROLL);
+    $first = PayrollComponent::factory()->create(['type' => PayrollComponentType::Earning, 'sort_order' => 1]);
+    $second = PayrollComponent::factory()->create(['type' => PayrollComponentType::Earning, 'sort_order' => 2, 'is_active' => false]);
+
+    Livewire::actingAs($actor)
+        ->test(PayrollComponentManagement::class)
+        ->call('openOrderModal')
+        ->assertSet('isOrderModalOpen', true)
+        ->assertSee('Atur Urutan Komponen Gaji')
+        ->assertSee('Nonaktif')
+        ->call('closeOrderModal')
+        ->assertSet('isOrderModalOpen', false);
+
+    expect([$first->fresh()->sort_order, $second->fresh()->sort_order])->toBe([1, 2]);
 });
 
 it('renders the collapsible payroll sidebar with its persisted state key', function () {
@@ -705,7 +828,7 @@ it('renders the collapsible payroll sidebar with its persisted state key', funct
         ->toContain("payroll: 'sidebar.payroll.open'");
 });
 
-it('shows the payroll menu only to super admin and admin payroll', function (string $role, bool $visible) {
+it('shows payroll navigation according to role without exposing component management to TU', function (string $role, bool $menuVisible, bool $masterVisible) {
     $user = payroll04ComponentUser($role, $role === User::ROLE_TU_UNIT
         ? ['school_level' => SchoolLevel::SD]
         : []);
@@ -722,20 +845,24 @@ it('shows the payroll menu only to super admin and admin payroll', function (str
         ->get(payroll04ComponentLandingRoute($role))
         ->assertOk();
 
-    if ($visible) {
-        $response->assertSee('id="nav-payroll-toggle"', false)
-            ->assertSee('href="'.route('payroll-components.index').'"', false)
+    if ($menuVisible) {
+        $response->assertSee('id="nav-payroll-toggle"', false);
+    } else {
+        $response->assertDontSee('id="nav-payroll-toggle"', false);
+    }
+
+    if ($masterVisible) {
+        $response->assertSee('href="'.route('payroll-components.index').'"', false)
             ->assertSee('Master Komponen Gaji');
     } else {
-        $response->assertDontSee('id="nav-payroll-toggle"', false)
-            ->assertDontSee('href="'.route('payroll-components.index').'"', false)
+        $response->assertDontSee('href="'.route('payroll-components.index').'"', false)
             ->assertDontSee('Master Komponen Gaji');
     }
 })->with([
-    'super admin' => [User::ROLE_SUPER_ADMIN, true],
-    'admin payroll' => [User::ROLE_ADMIN_PAYROLL, true],
-    'admin' => [User::ROLE_ADMIN, false],
-    'admin kepegawaian' => [User::ROLE_ADMIN_KEPEGAWAIAN, false],
-    'TU Unit' => [User::ROLE_TU_UNIT, false],
-    'employee' => [User::ROLE_EMPLOYEE, false],
+    'super admin' => [User::ROLE_SUPER_ADMIN, true, true],
+    'admin payroll' => [User::ROLE_ADMIN_PAYROLL, true, true],
+    'admin' => [User::ROLE_ADMIN, false, false],
+    'admin kepegawaian' => [User::ROLE_ADMIN_KEPEGAWAIAN, false, false],
+    'TU Unit' => [User::ROLE_TU_UNIT, true, false],
+    'employee' => [User::ROLE_EMPLOYEE, false, false],
 ]);

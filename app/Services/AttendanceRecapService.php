@@ -404,6 +404,7 @@ class AttendanceRecapService
                         'report_total_izin' => $dailyTotals['total_izin'],
                         'report_total_sakit' => $dailyTotals['total_sakit'],
                         'report_total_alfa' => $dailyTotals['total_alfa'],
+                        'report_total_late' => $dailyTotals['total_late'],
                     ]),
                 'cells' => $cells,
             ];
@@ -552,6 +553,7 @@ class AttendanceRecapService
                 'school_unit_id',
                 'scheduled_start_at',
                 'scheduled_end_at',
+                'late_tolerance_minutes',
                 'check_in_at',
                 'check_out_at',
             ])
@@ -710,8 +712,14 @@ class AttendanceRecapService
                 $entry['occurrence_key'] => $entry['indicator'] === 'H',
             ])
             ->all();
+        $sessionLateStatuses = collect($reportSessionEntries)
+            ->filter(fn (array $entry): bool => ($entry['has_actual_attendance'] ?? false) === true)
+            ->mapWithKeys(fn (array $entry): array => [
+                $entry['occurrence_key'] => ($entry['is_late'] ?? false) === true,
+            ])
+            ->all();
         $sessions = $attendances
-            ->map(function (EmployeeAttendance $attendance) use ($correctionsByOccurrence, $sessionPresence): array {
+            ->map(function (EmployeeAttendance $attendance) use ($correctionsByOccurrence, $sessionPresence, $sessionLateStatuses): array {
                 $correction = $correctionsByOccurrence->get($attendance->occurrence_key);
 
                 return [
@@ -736,6 +744,7 @@ class AttendanceRecapService
                         ? $this->sessionCorrectionIndicator($correction)
                         : null,
                     'report_is_present' => (bool) ($sessionPresence[$attendance->occurrence_key] ?? false),
+                    'is_late' => (bool) ($sessionLateStatuses[$attendance->occurrence_key] ?? false),
                 ];
             })
             ->values()
@@ -759,6 +768,7 @@ class AttendanceRecapService
             'report_session_entries' => $reportSessionEntries,
             'report_display_lines' => collect($reportSessionEntries)->pluck('display_lines')->flatten()->values()->all(),
             'report_session_totals' => $reportSessionTotals,
+            'is_late' => collect($reportSessionEntries)->contains('is_late', true),
             'report_hadir_session_count' => $reportSessionTotals['H'],
             'report_izin_session_count' => $reportSessionTotals['I'],
             'report_sakit_session_count' => $reportSessionTotals['S'],
@@ -807,7 +817,7 @@ class AttendanceRecapService
      * @param  Collection<int,EmployeeAttendance>  $attendances
      * @param  Collection<string,EmployeeAttendanceSessionCorrection>  $corrections
      * @param  array<string,mixed>|null  $schedule
-     * @return list<array{occurrence_key:string,indicator:?string,display_lines:list<string>,has_actual_attendance:bool,is_virtual_correction:bool,is_administrative:bool}>
+     * @return list<array{occurrence_key:string,indicator:?string,display_lines:list<string>,has_actual_attendance:bool,is_virtual_correction:bool,is_administrative:bool,is_late:bool}>
      */
     private function reportSessionEntries(
         CarbonImmutable $date,
@@ -882,6 +892,7 @@ class AttendanceRecapService
                     'is_virtual_correction' => $correction instanceof EmployeeAttendanceSessionCorrection
                         && ! $attendance instanceof EmployeeAttendance,
                     'is_administrative' => false,
+                    'is_late' => $indicator === 'H' && $this->attendanceIsLate($attendance),
                 ];
             })
             ->values();
@@ -898,6 +909,7 @@ class AttendanceRecapService
                     'indicator' => $indicator,
                     'display_lines' => [$this->indicatorLabel($indicator)],
                     'is_administrative' => true,
+                    'is_late' => false,
                 ]);
             }
         }
@@ -951,7 +963,7 @@ class AttendanceRecapService
         return $indicator === 'H' ? ['HADIR'] : [];
     }
 
-    /** @return array{occurrence_key:string,indicator:string,display_lines:list<string>,has_actual_attendance:bool,is_virtual_correction:bool,is_administrative:bool} */
+    /** @return array{occurrence_key:string,indicator:string,display_lines:list<string>,has_actual_attendance:bool,is_virtual_correction:bool,is_administrative:bool,is_late:bool} */
     private function administrativeSessionEntry(CarbonImmutable $date, string $indicator): array
     {
         return [
@@ -961,7 +973,19 @@ class AttendanceRecapService
             'has_actual_attendance' => false,
             'is_virtual_correction' => false,
             'is_administrative' => true,
+            'is_late' => false,
         ];
+    }
+
+    private function attendanceIsLate(mixed $attendance): bool
+    {
+        if (! $attendance instanceof EmployeeAttendance || $attendance->check_in_at === null) {
+            return false;
+        }
+
+        $lateThreshold = $attendance->scheduled_start_at->addMinutes($attendance->late_tolerance_minutes);
+
+        return $attendance->check_in_at->gt($lateThreshold);
     }
 
     private function reportTime(?CarbonInterface $value): string
@@ -997,7 +1021,7 @@ class AttendanceRecapService
 
     /**
      * @param  array<string,array<string,mixed>>  $cells
-     * @return array{report_total_hadir:int,report_total_izin:int,report_total_sakit:int,report_total_alfa:int}
+     * @return array{report_total_hadir:int,report_total_izin:int,report_total_sakit:int,report_total_alfa:int,report_total_late:int}
      */
     private function reportSessionTotals(array $cells): array
     {
@@ -1006,6 +1030,11 @@ class AttendanceRecapService
             'report_total_izin' => (int) collect($cells)->sum('report_session_totals.I'),
             'report_total_sakit' => (int) collect($cells)->sum('report_session_totals.S'),
             'report_total_alfa' => (int) collect($cells)->sum('report_session_totals.A'),
+            'report_total_late' => (int) collect($cells)
+                ->pluck('report_session_entries')
+                ->flatten(1)
+                ->where('is_late', true)
+                ->count(),
         ];
     }
 
@@ -1069,7 +1098,7 @@ class AttendanceRecapService
 
     /**
      * @param  array<string,array<string,mixed>>  $cells
-     * @return array{total_hadir:int,total_izin:int,total_sakit:int,total_alfa:int}
+     * @return array{total_hadir:int,total_izin:int,total_sakit:int,total_alfa:int,total_late:int}
      */
     private function dailyTotals(array $cells): array
     {
@@ -1078,6 +1107,7 @@ class AttendanceRecapService
             'total_izin' => 0,
             'total_sakit' => 0,
             'total_alfa' => 0,
+            'total_late' => 0,
         ];
 
         foreach ($cells as $cell) {
@@ -1091,6 +1121,10 @@ class AttendanceRecapService
 
             if ($key !== null) {
                 $totals[$key]++;
+            }
+
+            if (($cell['is_late'] ?? false) === true) {
+                $totals['total_late']++;
             }
         }
 

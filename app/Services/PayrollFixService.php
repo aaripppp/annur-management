@@ -57,6 +57,24 @@ class PayrollFixService
         }
     }
 
+    /** @return array{quantity:string,amount:string} */
+    public function attendanceItemAttributes(PayrollItem $item, mixed $quantity): array
+    {
+        if ($item->calculation_method !== PayrollCalculationMethod::AttendanceQuantityXRate) {
+            throw ValidationException::withMessages([
+                'payroll_items' => 'Komponen payroll bukan komponen berbasis absensi.',
+            ]);
+        }
+
+        $validatedQuantity = $this->validatedQuantity($quantity);
+        $rate = $this->validatedMoney($item->rate, 'Tarif');
+
+        return [
+            'quantity' => $validatedQuantity,
+            'amount' => $this->multiplyMoney($validatedQuantity, $rate),
+        ];
+    }
+
     /** @return array{report_total_hadir:int,report_total_izin:int,report_total_sakit:int,report_total_alfa:int,is_satpam:bool}|null */
     public function attendanceSummaryProjection(): ?array
     {
@@ -207,16 +225,15 @@ class PayrollFixService
             $changedCount = 0;
 
             foreach ($attendanceItems as $item) {
-                $rate = $this->validatedMoney($item->rate, 'Tarif');
-                $amount = $this->multiplyMoney($quantity, $rate);
+                $synchronized = $this->attendanceItemAttributes($item, $quantity);
                 $attributes = [];
 
-                if (bccomp($quantity, $this->normalizeStoredDecimal($item->quantity), 2) !== 0) {
-                    $attributes['quantity'] = $quantity;
+                if (bccomp($synchronized['quantity'], $this->normalizeStoredDecimal($item->quantity), 2) !== 0) {
+                    $attributes['quantity'] = $synchronized['quantity'];
                 }
 
-                if (bccomp($amount, $this->normalizeStoredDecimal($item->amount), 2) !== 0) {
-                    $attributes['amount'] = $amount;
+                if (bccomp($synchronized['amount'], $this->normalizeStoredDecimal($item->amount), 2) !== 0) {
+                    $attributes['amount'] = $synchronized['amount'];
                 }
 
                 if ($attributes !== []) {
@@ -292,82 +309,121 @@ class PayrollFixService
                 $attendanceQuantity = $this->validatedQuantity((string) $projection['report_total_hadir']);
             }
 
-            $changedCount = 0;
-
-            foreach ($items as $item) {
-                $component = $components->get($item->payroll_component_id);
-
-                if (! $component instanceof PayrollComponent) {
-                    throw ValidationException::withMessages([
-                        'payroll_items' => 'Master komponen payroll tidak tersedia.',
-                    ]);
-                }
-
-                if (! $component->is_active) {
-                    $item->delete();
-                    $changedCount++;
-
-                    continue;
-                }
-
-                $configuration = $configurations->get($item->payroll_component_id);
-                $financialAttributes = $this->synchronizedFinancialAttributes(
-                    $component->calculation_method,
-                    $item,
-                    $configuration,
-                    $attendanceQuantity,
-                );
-
-                $item->fill([
-                    'component_name' => $component->name,
-                    'component_type' => $component->type,
-                    'calculation_method' => $component->calculation_method,
-                    'sort_order' => $component->sort_order,
-                    'tu_can_input_quantity' => $component->tu_can_input_quantity,
-                    ...$financialAttributes,
-                ]);
-
-                if ($item->isDirty()) {
-                    $item->save();
-                    $changedCount++;
-                }
-            }
-
-            foreach ($activeComponents as $component) {
-                if ($itemsByComponent->has($component->id)) {
-                    continue;
-                }
-
-                $configuration = $configurations->get($component->id);
-                $financialAttributes = $this->synchronizedFinancialAttributes(
-                    $component->calculation_method,
-                    null,
-                    $configuration,
-                    $attendanceQuantity,
-                );
-
-                $payroll->items()->create([
-                    'payroll_component_id' => $component->id,
-                    'component_code' => $component->code,
-                    'component_name' => $component->name,
-                    'component_type' => $component->type,
-                    'calculation_method' => $component->calculation_method,
-                    'sort_order' => $component->sort_order,
-                    'tu_can_input_quantity' => $component->tu_can_input_quantity,
-                    ...$financialAttributes,
-                ]);
-                $changedCount++;
-            }
-
-            if ($changedCount > 0) {
-                $this->recalculatePayroll($payroll->id);
-            }
+            $changedCount = $this->synchronizeConfigurationSnapshot(
+                $payroll,
+                $items,
+                $components,
+                $configurations,
+                $attendanceQuantity,
+            );
 
             return [
                 'synced_count' => $activeComponents->count(),
                 'changed_count' => $changedCount,
             ];
         }, attempts: 3);
+    }
+
+    /**
+     * Apply the same snapshot synchronization rules used by Fix Gaji.
+     *
+     * A null attendance quantity intentionally initializes a newly-added or
+     * method-changed attendance component to zero. Existing attendance and
+     * manual quantities are retained when their calculation method is unchanged.
+     *
+     * @param  Collection<int,PayrollItem>  $items
+     * @param  Collection<int,PayrollComponent>  $components
+     * @param  Collection<int,EmployeePayrollComponent>  $configurations
+     */
+    public function synchronizeConfigurationSnapshot(
+        Payroll $payroll,
+        Collection $items,
+        Collection $components,
+        Collection $configurations,
+        ?string $attendanceQuantity,
+    ): int {
+        $activeComponents = $components->filter(
+            fn (PayrollComponent $component): bool => $component->is_active,
+        );
+        $itemsByComponent = $items->keyBy('payroll_component_id');
+        $currentItems = $items;
+        $changedCount = 0;
+
+        foreach ($items as $item) {
+            $component = $components->get($item->payroll_component_id);
+
+            if (! $component instanceof PayrollComponent) {
+                throw ValidationException::withMessages([
+                    'payroll_items' => 'Master komponen payroll tidak tersedia.',
+                ]);
+            }
+
+            if (! $component->is_active) {
+                $item->delete();
+                $currentItems = $currentItems->reject(
+                    fn (PayrollItem $currentItem): bool => $currentItem->is($item),
+                );
+                $changedCount++;
+
+                continue;
+            }
+
+            $configuration = $configurations->get($item->payroll_component_id);
+            $financialAttributes = $this->synchronizedFinancialAttributes(
+                $component->calculation_method,
+                $item,
+                $configuration,
+                $attendanceQuantity,
+            );
+
+            $item->fill([
+                'component_code' => $component->code,
+                'component_name' => $component->name,
+                'component_type' => $component->type,
+                'calculation_method' => $component->calculation_method,
+                'sort_order' => $component->sort_order,
+                'tu_can_input_quantity' => $component->tu_can_input_quantity,
+                ...$financialAttributes,
+            ]);
+
+            if ($item->isDirty()) {
+                $item->save();
+                $changedCount++;
+            }
+        }
+
+        foreach ($activeComponents as $component) {
+            if ($itemsByComponent->has($component->id)) {
+                continue;
+            }
+
+            $configuration = $configurations->get($component->id);
+            $financialAttributes = $this->synchronizedFinancialAttributes(
+                $component->calculation_method,
+                null,
+                $configuration,
+                $attendanceQuantity,
+            );
+
+            $createdItem = $payroll->items()->create([
+                'payroll_component_id' => $component->id,
+                'component_code' => $component->code,
+                'component_name' => $component->name,
+                'component_type' => $component->type,
+                'calculation_method' => $component->calculation_method,
+                'sort_order' => $component->sort_order,
+                'tu_can_input_quantity' => $component->tu_can_input_quantity,
+                ...$financialAttributes,
+            ]);
+            $currentItems->push($createdItem);
+            $changedCount++;
+        }
+
+        if ($changedCount > 0) {
+            $this->recalculatePayrollFromItems($payroll, $currentItems);
+        }
+
+        return $changedCount;
     }
 
     /**
@@ -409,7 +465,7 @@ class PayrollFixService
                 : '0.00',
             PayrollCalculationMethod::AttendanceQuantityXRate => $existingItem?->calculation_method === PayrollCalculationMethod::AttendanceQuantityXRate
                 ? $this->validatedQuantity($existingItem->quantity)
-                : ($attendanceQuantity ?? throw new \LogicException('Attendance quantity was not loaded.')),
+                : $this->validatedQuantity($attendanceQuantity ?? '0'),
             default => throw new \LogicException('Unsupported payroll calculation method.'),
         };
         $rate = $this->validatedMoney($configuration?->rate ?? '0', 'Tarif');
@@ -607,6 +663,33 @@ class PayrollFixService
             'total_deductions' => $deductions,
             'net_amount' => $netAmount,
         ]);
+    }
+
+    /** @param Collection<int,PayrollItem> $items */
+    public function recalculatePayrollFromItems(Payroll $payroll, Collection $items): void
+    {
+        $earnings = '0.00';
+        $deductions = '0.00';
+
+        foreach ($items as $item) {
+            if ($item->component_type === PayrollComponentType::Earning) {
+                $earnings = bcadd($earnings, $this->normalizeStoredDecimal($item->amount), 2);
+            } else {
+                $deductions = bcadd($deductions, $this->normalizeStoredDecimal($item->amount), 2);
+            }
+        }
+
+        $attributes = [
+            'total_earnings' => $earnings,
+            'total_deductions' => $deductions,
+            'net_amount' => bcsub($earnings, $deductions, 2),
+        ];
+
+        $payroll->fill($attributes);
+
+        if ($payroll->isDirty()) {
+            $payroll->save();
+        }
     }
 
     private function assertMoneyRange(string $value, string $label): void

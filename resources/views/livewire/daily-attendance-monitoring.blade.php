@@ -83,6 +83,13 @@
 
     <section class="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5" aria-label="Filter monitoring absensi">
         <div class="grid gap-4 md:grid-cols-3">
+            <label class="text-label-md text-on-surface">Cari Pegawai
+                <span class="relative mt-1 block">
+                    <span class="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] text-on-surface-variant" aria-hidden="true">search</span>
+                    <input type="search" wire:model.live.debounce.300ms="search" data-testid="monitoring-search" maxlength="100" class="block min-h-11 w-full rounded-xl border-outline-variant bg-surface-container-lowest pl-10 text-body-md focus:border-primary focus:ring-primary" placeholder="Nama atau NIP pegawai...">
+                </span>
+                @error('search')<span class="mt-1 block text-body-sm text-error">{{ $message }}</span>@enderror
+            </label>
             <label class="text-label-md text-on-surface">Tanggal Monitoring
                 <input type="date" wire:model.live="monitoringDate" data-testid="monitoring-date" class="mt-1 block min-h-11 w-full rounded-xl border-outline-variant bg-surface-container-lowest text-body-md focus:border-primary focus:ring-primary">
                 @error('monitoringDate')<span class="mt-1 block text-body-sm text-error">{{ $message }}</span>@enderror
@@ -95,13 +102,6 @@
                     @endforeach
                 </select>
                 @error('unitFilter')<span class="mt-1 block text-body-sm text-error">{{ $message }}</span>@enderror
-            </label>
-            <label class="text-label-md text-on-surface">Cari Pegawai
-                <span class="relative mt-1 block">
-                    <span class="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] text-on-surface-variant" aria-hidden="true">search</span>
-                    <input type="search" wire:model.live.debounce.300ms="search" data-testid="monitoring-search" maxlength="100" class="block min-h-11 w-full rounded-xl border-outline-variant bg-surface-container-lowest pl-10 text-body-md focus:border-primary focus:ring-primary" placeholder="Nama atau NIP...">
-                </span>
-                @error('search')<span class="mt-1 block text-body-sm text-error">{{ $message }}</span>@enderror
             </label>
         </div>
     </section>

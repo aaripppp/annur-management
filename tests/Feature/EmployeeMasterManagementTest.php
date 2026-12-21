@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\EmployeeGender;
 use App\Enums\EmploymentType;
 use App\Enums\SchoolLevel;
 use App\Livewire\EmployeeManagement;
@@ -504,6 +505,75 @@ it('orders active employees before inactive employees prior to pagination and nu
     $component
         ->set('search', 'employee-that-does-not-exist')
         ->assertSee('Tidak ada data pegawai ditemukan.');
+});
+
+it('calculates employee statistics across the full filtered result before pagination', function () {
+    $admin = employeeMasterAdministrator();
+    $selectedUnit = SchoolUnit::factory()->create();
+    $otherUnit = SchoolUnit::factory()->create();
+    $maleEmployees = collect();
+
+    foreach (range(1, 11) as $index) {
+        $maleEmployees->push(Employee::factory()->create([
+            'employee_number' => 'STAT-M-'.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+            'employment_type' => EmploymentType::Teacher,
+            'gender' => EmployeeGender::Male,
+            'is_active' => true,
+        ]));
+    }
+
+    $femaleEmployee = Employee::factory()->create([
+        'employee_number' => 'STAT-F-01',
+        'employment_type' => EmploymentType::Teacher,
+        'gender' => EmployeeGender::Female,
+        'is_active' => true,
+    ]);
+    $employeeWithoutGender = Employee::factory()->create([
+        'employee_number' => 'STAT-N-01',
+        'employment_type' => EmploymentType::Teacher,
+        'gender' => null,
+        'is_active' => false,
+    ]);
+
+    foreach ($maleEmployees->push($femaleEmployee, $employeeWithoutGender) as $employee) {
+        EmployeeUnit::factory()->create([
+            'employee_id' => $employee->id,
+            'school_unit_id' => $selectedUnit->id,
+            'effective_from' => '2026-01-01',
+        ]);
+    }
+
+    EmployeeUnit::factory()->create([
+        'employee_id' => $maleEmployees->first()->id,
+        'school_unit_id' => $otherUnit->id,
+        'effective_from' => '2026-01-01',
+    ]);
+
+    $component = Livewire::actingAs($admin)
+        ->test(EmployeeManagement::class)
+        ->set('search', 'STAT-')
+        ->set('employmentTypeFilter', EmploymentType::Teacher->value)
+        ->set('unitFilter', (string) $selectedUnit->id);
+
+    expect($component->viewData('employees')->count())->toBe(10)
+        ->and($component->viewData('employees')->total())->toBe(13)
+        ->and($component->viewData('employeeStatistics'))->toBe([
+            'total' => 13,
+            'male' => 11,
+            'female' => 1,
+            'active' => 12,
+            'inactive' => 1,
+        ]);
+
+    $component->set('statusFilter', 'inactive');
+
+    expect($component->viewData('employeeStatistics'))->toBe([
+        'total' => 1,
+        'male' => 0,
+        'female' => 0,
+        'active' => 0,
+        'inactive' => 1,
+    ]);
 });
 
 it('regroups and renumbers employees after activation and deactivation', function () {

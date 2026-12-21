@@ -172,7 +172,7 @@ final class AttendanceGroupAllowedShiftService
                 ]);
             }
 
-            $referencedIds = collect([...$allowedShiftIds, ...$releasedShiftIds])
+            $referencedIds = collect([...$existingIds, ...$allowedShiftIds, ...$releasedShiftIds])
                 ->unique()
                 ->values()
                 ->all();
@@ -212,6 +212,13 @@ final class AttendanceGroupAllowedShiftService
 
             $retainedIds = collect($existingIds)
                 ->reject(fn (int $id): bool => in_array($id, $releasedShiftIds, true))
+                ->reject(function (int $id) use ($shifts, $allowedShiftIds): bool {
+                    $shift = $shifts->get($id);
+
+                    return $shift instanceof WorkShift
+                        && $shift->is_active
+                        && ! in_array($id, $allowedShiftIds, true);
+                })
                 ->values()
                 ->all();
             $newIds = array_values(array_diff($allowedShiftIds, $existingIds));

@@ -10,6 +10,7 @@ use App\Models\Employee;
 use App\Models\EmployeeBankAccount;
 use App\Models\EmployeeUnit;
 use App\Models\Payroll;
+use App\Models\PayrollComponent;
 use App\Models\PayrollItem;
 use App\Models\SchoolUnit;
 use App\Models\User;
@@ -560,12 +561,112 @@ it('returns a finalized unpaid payroll to draft, clears finalization snapshot fi
         ->and($payroll->published_at)->toBeNull()
         ->and($payroll->published_by)->toBeNull();
 
-    $items = $payroll->items()->orderBy('sort_order')->get();
+    $items = $payroll->items()->get()->keyBy('component_type');
     expect($items)->toHaveCount(2)
-        ->and($items[0]->amount)->toBe('100000.00')
-        ->and($items[0]->quantity)->toBeNull()
-        ->and($items[0]->rate)->toBeNull()
-        ->and($items[1]->amount)->toBe('25000.00');
+        ->and($items[PayrollComponentType::Earning->value]->amount)->toBe('100000.00')
+        ->and($items[PayrollComponentType::Earning->value]->quantity)->toBeNull()
+        ->and($items[PayrollComponentType::Earning->value]->rate)->toBeNull()
+        ->and($items[PayrollComponentType::Deduction->value]->amount)->toBe('25000.00');
+});
+
+it('applies the latest master order on return to draft without changing financial snapshots', function () {
+    $actor = pfUser(User::ROLE_ADMIN_PAYROLL);
+    $unit = pfUnit();
+    $employee = pfEmployee($unit, ['name' => 'Urutan Reopen']);
+    $payroll = pfPayroll($employee, $unit, [
+        'status' => PayrollStatus::Final,
+        'payment_status' => PayrollPaymentStatus::Unpaid,
+        'finalized_at' => now()->subDay(),
+        'finalized_by' => $actor->id,
+        'bank_name' => 'BSI',
+        'bank_account_number' => '123',
+        'bank_account_holder_name' => 'URUTAN REOPEN',
+        'bank_snapshot_at' => now()->subDay(),
+    ]);
+    $earningA = PayrollComponent::factory()->create([
+        'type' => PayrollComponentType::Earning,
+        'calculation_method' => PayrollCalculationMethod::FixedMonthly,
+        'tu_can_input_quantity' => false,
+        'sort_order' => 1,
+    ]);
+    $earningB = PayrollComponent::factory()->create([
+        'type' => PayrollComponentType::Earning,
+        'calculation_method' => PayrollCalculationMethod::FixedMonthly,
+        'tu_can_input_quantity' => false,
+        'sort_order' => 2,
+    ]);
+    $deduction = PayrollComponent::factory()->create([
+        'type' => PayrollComponentType::Deduction,
+        'calculation_method' => PayrollCalculationMethod::FixedMonthly,
+        'tu_can_input_quantity' => false,
+        'sort_order' => 3,
+    ]);
+    $items = collect([
+        PayrollItem::factory()->create([
+            'payroll_id' => $payroll->id,
+            'payroll_component_id' => $earningA->id,
+            'component_code' => 'EARNING_A_SNAPSHOT',
+            'component_name' => 'Pendapatan A Snapshot',
+            'component_type' => PayrollComponentType::Earning,
+            'calculation_method' => PayrollCalculationMethod::FixedMonthly,
+            'sort_order' => 1,
+            'quantity' => null,
+            'rate' => null,
+            'amount' => '60000.00',
+        ]),
+        PayrollItem::factory()->create([
+            'payroll_id' => $payroll->id,
+            'payroll_component_id' => $earningB->id,
+            'component_code' => 'EARNING_B_SNAPSHOT',
+            'component_name' => 'Pendapatan B Snapshot',
+            'component_type' => PayrollComponentType::Earning,
+            'calculation_method' => PayrollCalculationMethod::FixedMonthly,
+            'sort_order' => 2,
+            'quantity' => null,
+            'rate' => null,
+            'amount' => '40000.00',
+        ]),
+        PayrollItem::factory()->create([
+            'payroll_id' => $payroll->id,
+            'payroll_component_id' => $deduction->id,
+            'component_code' => 'DEDUCTION_SNAPSHOT',
+            'component_name' => 'Potongan Snapshot',
+            'component_type' => PayrollComponentType::Deduction,
+            'calculation_method' => PayrollCalculationMethod::FixedMonthly,
+            'sort_order' => 3,
+            'quantity' => null,
+            'rate' => null,
+            'amount' => '25000.00',
+        ]),
+    ]);
+    $protectedBefore = $items->mapWithKeys(fn (PayrollItem $item): array => [$item->id => $item->only([
+        'component_code',
+        'component_name',
+        'component_type',
+        'calculation_method',
+        'quantity',
+        'rate',
+        'amount',
+    ])]);
+    $service = app(PayrollFinalizationService::class);
+    $version = $service->previewReturnToDraft($actor, [$payroll->id])['versions'][$payroll->id];
+
+    $earningA->update(['sort_order' => 2]);
+    $earningB->update(['sort_order' => 1]);
+    $result = $service->returnToDraft($actor, [$payroll->id], [$payroll->id => $version]);
+
+    expect($result['reverted_count'])->toBe(1)
+        ->and($payroll->fresh()->status)->toBe(PayrollStatus::Draft)
+        ->and($payroll->fresh()->total_earnings)->toBe('100000.00')
+        ->and($payroll->fresh()->total_deductions)->toBe('25000.00')
+        ->and($payroll->fresh()->net_amount)->toBe('75000.00')
+        ->and($items[0]->fresh()->sort_order)->toBe(2)
+        ->and($items[1]->fresh()->sort_order)->toBe(1)
+        ->and($items[2]->fresh()->sort_order)->toBe(3);
+
+    foreach ($items as $item) {
+        expect($item->fresh()->only(array_keys($protectedBefore[$item->id])))->toBe($protectedBefore[$item->id]);
+    }
 });
 
 it('rejects returning final paid payrolls and skips draft payrolls with partial success', function () {

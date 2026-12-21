@@ -110,9 +110,6 @@ class WorkShiftManagement extends Component
     {
         $shift = $this->workShiftId === null ? null : WorkShift::query()->findOrFail($this->workShiftId);
         $this->authorize($shift === null ? 'create' : 'update', $shift ?? WorkShift::class);
-        $scopeUnitId = $shift === null
-            ? ($this->schoolUnitId === '' ? null : (int) $this->schoolUnitId)
-            : $shift->school_unit_id;
 
         if ($shift !== null) {
             $this->code = trim($this->code);
@@ -121,16 +118,13 @@ class WorkShiftManagement extends Component
         $rules = [
             'name' => ['required', 'string', 'max:255'],
             'lateToleranceMinutes' => ['required', 'integer', 'between:0,1440'],
+            'schoolUnitId' => ['nullable', 'integer', Rule::exists('school_units', 'id')->where('is_active', true)],
+            'startTime' => ['required', 'date_format:H:i'],
+            'endTime' => ['required', 'date_format:H:i'],
+            'endsNextDay' => ['boolean'],
         ];
 
-        if ($shift === null) {
-            $rules += [
-                'schoolUnitId' => ['nullable', 'integer', Rule::exists('school_units', 'id')->where('is_active', true)],
-                'startTime' => ['required', 'date_format:H:i'],
-                'endTime' => ['required', 'date_format:H:i'],
-                'endsNextDay' => ['boolean'],
-            ];
-        } else {
+        if ($shift !== null) {
             $codeRules = ['required', 'string', 'max:30'];
 
             if (Str::upper($this->code) !== $shift->code) {
@@ -153,27 +147,30 @@ class WorkShiftManagement extends Component
             'lateToleranceMinutes.between' => 'Toleransi terlambat harus antara 0 sampai 1440 menit.',
         ]);
 
-        if ($shift === null) {
-            $start = $validated['startTime'];
-            $end = $validated['endTime'];
+        $start = $validated['startTime'];
+        $end = $validated['endTime'];
+        $endsNextDay = (bool) $validated['endsNextDay'];
 
-            if ($start === $end
-                || (! $validated['endsNextDay'] && $end < $start)
-                || ($validated['endsNextDay'] && $end > $start)) {
-                throw ValidationException::withMessages([
-                    'endTime' => 'Rentang jam tidak sesuai dengan pilihan shift same-day atau lintas tengah malam.',
-                ]);
-            }
+        if ($start === $end
+            || (! $endsNextDay && $end < $start)
+            || ($endsNextDay && $end > $start)) {
+            throw ValidationException::withMessages([
+                'endTime' => 'Rentang jam tidak sesuai dengan pilihan shift same-day atau lintas tengah malam.',
+            ]);
         }
+
+        $scopeUnitId = $validated['schoolUnitId'] === null || $validated['schoolUnitId'] === ''
+            ? null
+            : (int) $validated['schoolUnitId'];
 
         if ($shift === null) {
             $service->create(
                 $scopeUnitId,
                 null,
                 trim($validated['name']),
-                $validated['startTime'],
-                $validated['endTime'],
-                (bool) $validated['endsNextDay'],
+                $start,
+                $end,
+                $endsNextDay,
                 actorId: auth()->id(),
                 lateToleranceMinutes: $validated['lateToleranceMinutes'],
             );
@@ -183,12 +180,16 @@ class WorkShiftManagement extends Component
                 $validated['code'],
                 trim($validated['name']),
                 $validated['lateToleranceMinutes'],
+                $start,
+                $end,
+                $endsNextDay,
+                $scopeUnitId,
             );
         }
 
         session()->flash('success', $shift === null
             ? 'Shift kerja berhasil ditambahkan.'
-            : 'Metadata shift berhasil diperbarui tanpa mengubah jam historis.');
+            : 'Shift berhasil diperbarui.');
         $this->closeForm();
     }
 

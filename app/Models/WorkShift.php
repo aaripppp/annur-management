@@ -49,7 +49,8 @@ class WorkShift extends Model
                 && ($shift->workSchedules()->exists()
                     || $shift->attendanceGroupWorkSchedules()->exists()
                     || $shift->attendanceGroupDateRules()->exists()
-                    || $shift->scheduleExceptions()->exists())) {
+                    || $shift->scheduleExceptions()->exists()
+                    || $shift->scheduleTemplateDays()->exists())) {
                 throw new InvalidArgumentException('Jam shift yang sudah digunakan tidak dapat diubah. Buat shift baru untuk menjaga histori.');
             }
         });

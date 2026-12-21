@@ -15,6 +15,7 @@ use App\Http\Controllers\EmployeePwaAssetController;
 use App\Http\Controllers\JemputanDriverRecapExportController;
 use App\Http\Controllers\JemputanDriverSalaryExportController;
 use App\Http\Controllers\JemputanDriverSemesterRecapExportController;
+use App\Http\Controllers\PayrollReportExportController;
 use App\Http\Controllers\PayrollSlipPdfController;
 use App\Http\Controllers\PpdbBiodataPdfController;
 use App\Http\Controllers\PpdbBiodataRecapExportController;
@@ -82,9 +83,11 @@ use App\Livewire\PaymentRateManagement;
 use App\Livewire\PaymentShow;
 use App\Livewire\PaymentTypeManagement;
 use App\Livewire\PayrollComponentManagement;
+use App\Livewire\PayrollDashboard;
 use App\Livewire\PayrollEmployeeConfiguration;
 use App\Livewire\PayrollFix;
 use App\Livewire\PayrollQuantityInput;
+use App\Livewire\PayrollReport;
 use App\Livewire\PpdbAcademicYearSettingsManagement;
 use App\Livewire\PpdbDefaultClassMappingManagement;
 use App\Livewire\PpdbPublicRegistration;
@@ -266,6 +269,10 @@ Route::get('/kepegawaian/terapkan-jadwal', BulkScheduleAssignmentManagement::cla
     ->middleware(['auth', 'can:manage,'.EmployeeWorkSchedule::class])
     ->name('bulk-schedule-assignments.index');
 
+Route::get('/penggajian/dashboard', PayrollDashboard::class)
+    ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])
+    ->name('payroll-dashboard.index');
+
 Route::get('/penggajian/komponen-gaji', PayrollComponentManagement::class)
     ->middleware(['auth', 'can:manage-payroll'])
     ->name('payroll-components.index');
@@ -290,6 +297,14 @@ Route::get('/penggajian/input-data', PayrollQuantityInput::class)
 Route::get('/penggajian/fix-gaji/{payroll}', PayrollFix::class)
     ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])
     ->name('payroll-fix.edit');
+
+Route::get('/penggajian/laporan', PayrollReport::class)
+    ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])
+    ->name('payroll-report.index');
+
+Route::get('/penggajian/laporan/export', PayrollReportExportController::class)
+    ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])
+    ->name('payroll-report.export');
 
 Route::view('/tu/access-pending', 'auth.tu-access-pending')
     ->middleware('auth')

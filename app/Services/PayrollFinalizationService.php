@@ -16,6 +16,8 @@ use Illuminate\Validation\ValidationException;
 
 class PayrollFinalizationService
 {
+    public function __construct(private readonly PayrollComponentOrderService $componentOrderService) {}
+
     public const CHUNK_SIZE = 100;
 
     /**
@@ -592,6 +594,7 @@ class PayrollFinalizationService
                 ->get()
                 ->keyBy('id');
             $totals = $this->itemSnapshots($chunk);
+            $revertedPayrollIds = [];
 
             foreach ($chunk as $payrollId) {
                 $payroll = $payrolls->get($payrollId);
@@ -637,10 +640,13 @@ class PayrollFinalizationService
                     'published_at' => null,
                     'published_by' => null,
                 ])->save();
+                $revertedPayrollIds[] = $payroll->id;
 
                 $result['eligible_count']++;
                 $result['reverted_count']++;
             }
+
+            $this->componentOrderService->synchronizeReopenedPayrolls($revertedPayrollIds);
         }, attempts: 3);
     }
 

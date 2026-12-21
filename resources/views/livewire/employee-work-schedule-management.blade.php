@@ -62,7 +62,7 @@
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <label class="text-label-sm text-on-surface-variant">
                 CARI PEGAWAI
-                <input type="search" wire:model.live.debounce.300ms="search" class="mt-1 w-full rounded-lg border-outline-variant" placeholder="Nama atau nomor pegawai...">
+                <input type="search" wire:model.live.debounce.300ms="search" class="mt-1 w-full rounded-lg border-outline-variant" placeholder="Nama atau NIP pegawai...">
             </label>
             <label class="text-label-sm text-on-surface-variant">
                 UNIT SEKOLAH

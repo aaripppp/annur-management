@@ -255,6 +255,8 @@ it('calculates all four component methods partial configuration and payroll tota
         ->and($payroll->payment_status)->toBe(PayrollPaymentStatus::Unpaid)
         ->and($payroll->bank_snapshot_at)->toBeNull()
         ->and($items)->toHaveCount(5)
+        ->and($payroll->items()->orderBy('sort_order')->pluck('payroll_component_id')->all())
+        ->toBe([$fixed->id, $attendance->id, $manualQuantity->id, $manualAmount->id, $unconfiguredComponent->id])
         ->and($items[$fixed->id]->quantity)->toBeNull()
         ->and($items[$fixed->id]->rate)->toBeNull()
         ->and($items[$fixed->id]->amount)->toBe('1000000.00')

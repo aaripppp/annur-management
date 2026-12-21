@@ -4,10 +4,20 @@
             <h1 class="text-display-sm font-display-sm text-on-surface">Penggajian Bulanan</h1>
             <p class="mt-1 text-body-md text-on-surface-variant">Generate dan pantau transaksi penggajian pegawai berdasarkan periode absensi.</p>
         </div>
-        <button type="button" wire:click="openGenerateConfirmation" wire:loading.attr="disabled" data-testid="open-generate-payroll" class="inline-flex w-fit min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-label-lg text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_card</span>
-            Generate Gaji
-        </button>
+        <div class="flex flex-wrap items-center gap-3">
+            <button type="button" wire:click="openAttendanceSyncConfirmation" wire:loading.attr="disabled" wire:target="openAttendanceSyncConfirmation,synchronizeAttendance" data-testid="monthly-sync-attendance" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl border border-primary px-5 py-2.5 font-label-lg text-primary hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-60">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">sync</span>
+                <span>Sinkronisasi Absensi</span>
+            </button>
+            <button type="button" wire:click="openPayrollSyncConfirmation" wire:loading.attr="disabled" wire:target="openPayrollSyncConfirmation,synchronizePayrollConfiguration" data-testid="monthly-sync-payroll" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl border border-primary px-5 py-2.5 font-label-lg text-primary hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-60">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">layers</span>
+                <span>Sinkronisasi Payroll</span>
+            </button>
+            <button type="button" wire:click="openGenerateConfirmation" wire:loading.attr="disabled" data-testid="open-generate-payroll" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-label-lg text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_card</span>
+                Generate Gaji
+            </button>
+        </div>
     </div>
 
     <section class="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5" aria-label="Filter penggajian bulanan">
@@ -17,6 +27,9 @@
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-7">
+            <label class="text-label-sm text-on-surface-variant">PENCARIAN
+                <input type="search" wire:model.live.debounce.300ms="search" data-testid="payroll-search" class="mt-1 w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary" placeholder="Nama atau NIP pegawai...">
+            </label>
             <label class="text-label-sm text-on-surface-variant">BULAN
                 <select wire:model.live="month" data-testid="payroll-month-filter" class="mt-1 w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary">
                     @foreach ($months as $value => $label)
@@ -59,9 +72,6 @@
                     <option value="unpublished">Belum Terbit</option>
                     <option value="published">Terbit</option>
                 </select>
-            </label>
-            <label class="text-label-sm text-on-surface-variant">PENCARIAN
-                <input type="search" wire:model.live.debounce.300ms="search" data-testid="payroll-search" class="mt-1 w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary" placeholder="Nama atau NIP...">
             </label>
         </div>
     </section>
@@ -712,6 +722,8 @@
             </div>
         </div>
     @endif
+
+    @include('livewire.payroll.partials.payroll-bulk-sync-confirmation')
 
     @if ($isGenerateConfirmationOpen)
         <div class="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-on-surface/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="generate-payroll-title" x-data x-init="$nextTick(() => $refs.cancelGeneratePayroll.focus())" @keydown.escape.window="$wire.closeGenerateConfirmation()">

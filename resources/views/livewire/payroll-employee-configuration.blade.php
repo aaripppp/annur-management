@@ -6,6 +6,8 @@
         </div>
     </div>
 
+    <x-employee-statistics :statistics="$employeeStatistics" />
+
     <section class="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
         <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
             <label class="text-label-sm text-on-surface-variant">PENCARIAN
@@ -96,9 +98,9 @@
     </section>
 
     @if ($isPayrollPanelOpen)
-        <div class="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-on-surface/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="payroll-employee-panel-title" x-data x-init="$nextTick(() => $refs.payrollPanelClose.focus())" @keydown.escape.window="$wire.closePayrollPanel()">
-            <div class="my-auto w-full max-w-4xl overflow-hidden rounded-2xl bg-surface-container-lowest shadow-2xl">
-                <div class="flex items-start justify-between gap-4 border-b border-outline-variant px-5 py-5 sm:px-6">
+        <div class="fixed inset-0 z-[80] flex items-center justify-center bg-on-surface/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="payroll-employee-panel-title" x-data x-init="$nextTick(() => $refs.payrollPanelClose.focus())" @keydown.escape.window="$wire.closePayrollPanel()">
+            <div class="my-auto flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-surface-container-lowest shadow-2xl">
+                <div class="flex shrink-0 items-start justify-between gap-4 border-b border-outline-variant px-5 py-5 sm:px-6">
                     <div>
                         <h2 id="payroll-employee-panel-title" class="text-headline-sm font-headline-sm text-on-surface">Informasi Payroll dan Bank</h2>
                         <p class="mt-1 text-body-sm text-on-surface-variant">{{ $payrollEmployeeLabel }}</p>
@@ -106,39 +108,36 @@
                     <button x-ref="payrollPanelClose" type="button" wire:click="closePayrollPanel" class="rounded-lg p-1 text-on-surface-variant hover:bg-surface-container-high hover:text-error" aria-label="Tutup konfigurasi payroll pegawai"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
                 </div>
 
-                <div class="max-h-[70vh] space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
-                    <form wire:submit="savePayroll" class="space-y-4">
-                        <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <form wire:submit="save" class="flex min-h-0 flex-1 flex-col">
+                    <div class="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
+                        <section class="space-y-4">
                             <div>
                                 <h3 class="text-title-md font-title-md text-on-surface">Informasi Payroll</h3>
                                 <p class="text-body-sm text-on-surface-variant">Komponen aktif otomatis berlaku. Kosongkan nilai untuk menghapus konfigurasi komponen tersebut.</p>
                             </div>
-                            <button type="submit" wire:loading.attr="disabled" wire:target="savePayroll" data-testid="save-payroll-employee-payroll" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-label-lg text-on-primary disabled:cursor-not-allowed disabled:opacity-60">
-                                <span wire:loading.remove wire:target="savePayroll">Simpan Payroll</span>
-                                <span wire:loading wire:target="savePayroll" class="material-symbols-outlined animate-spin text-[20px]" aria-hidden="true">progress_activity</span>
-                                <span wire:loading wire:target="savePayroll">Menyimpan...</span>
-                            </button>
-                        </div>
 
-                        @include('livewire.payroll.partials.payroll-information-fields')
-                    </form>
+                            @include('livewire.payroll.partials.payroll-information-fields')
+                        </section>
 
-                    <form wire:submit="saveBank" class="space-y-4 border-t border-outline-variant pt-6">
-                        <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                        <section class="space-y-4 border-t border-outline-variant pt-6">
                             <div>
                                 <h3 class="text-title-md font-title-md text-on-surface">Informasi Bank</h3>
                                 <p class="text-body-sm text-on-surface-variant">Perubahan payroll tidak mengubah data maupun status rekening.</p>
                             </div>
-                            <button type="submit" wire:loading.attr="disabled" wire:target="saveBank" data-testid="save-payroll-employee-bank" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary px-5 py-2.5 font-label-lg text-primary disabled:cursor-not-allowed disabled:opacity-60">
-                                <span wire:loading.remove wire:target="saveBank">Simpan Bank</span>
-                                <span wire:loading wire:target="saveBank" class="material-symbols-outlined animate-spin text-[20px]" aria-hidden="true">progress_activity</span>
-                                <span wire:loading wire:target="saveBank">Menyimpan...</span>
-                            </button>
-                        </div>
 
-                        @include('livewire.payroll.partials.bank-account-fields')
-                    </form>
-                </div>
+                            @include('livewire.payroll.partials.bank-account-fields')
+                        </section>
+                    </div>
+
+                    <div class="flex shrink-0 items-center justify-end gap-3 border-t border-outline-variant px-5 py-4 sm:px-6">
+                        <button type="button" wire:click="closePayrollPanel" class="inline-flex min-h-11 items-center justify-center rounded-xl border border-outline-variant px-5 py-2.5 font-label-lg text-on-surface-variant hover:bg-surface-container-low">Batal</button>
+                        <button type="submit" wire:loading.attr="disabled" wire:target="save" data-testid="save-payroll-employee" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-label-lg text-on-primary disabled:cursor-not-allowed disabled:opacity-60">
+                            <span wire:loading.remove wire:target="save">Simpan</span>
+                            <span wire:loading wire:target="save" class="material-symbols-outlined animate-spin text-[20px]" aria-hidden="true">progress_activity</span>
+                            <span wire:loading wire:target="save">Menyimpan...</span>
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     @endif

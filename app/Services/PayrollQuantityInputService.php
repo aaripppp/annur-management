@@ -23,6 +23,10 @@ class PayrollQuantityInputService
     /** @var array<int,string> */
     private array $payrollItemSetFingerprints = [];
 
+    public function __construct(
+        private readonly PayrollSynchronizationService $payrollSynchronizationService,
+    ) {}
+
     public function accessibleUnitId(User $actor): ?int
     {
         Gate::forUser($actor)->authorize('input-payroll-quantity');
@@ -174,6 +178,19 @@ class PayrollQuantityInputService
 
             return ['changed_count' => $changedCount];
         }, attempts: 3);
+    }
+
+    /**
+     * @return array{updated_count:int,unchanged_count:int,skipped_count:int}
+     */
+    public function synchronizeAttendance(User $actor, int $year, int $month, ?int $schoolUnitId): array
+    {
+        return $this->payrollSynchronizationService->synchronizeAttendance(
+            $actor,
+            $year,
+            $month,
+            $schoolUnitId,
+        );
     }
 
     private function authorizePayroll(Payroll $payroll, ?int $accessibleUnitId): void

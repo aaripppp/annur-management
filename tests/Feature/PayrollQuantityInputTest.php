@@ -14,8 +14,10 @@ use App\Models\PayrollComponent;
 use App\Models\PayrollItem;
 use App\Models\SchoolUnit;
 use App\Models\User;
+use App\Services\AttendanceRecapService;
 use App\Services\PayrollGenerationService;
 use App\Services\PayrollQuantityInputService;
+use App\Services\PayrollSynchronizationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
@@ -404,4 +406,242 @@ it('shows payroll and component empty states without generating data', function 
     Livewire::actingAs($actor)
         ->test(PayrollQuantityInput::class)
         ->assertSee('Tidak ada komponen payroll yang perlu diinput.');
+});
+
+it('bulk synchronizes attendance quantities without changing manual items rates or locked payrolls', function () {
+    $unit = payroll07Unit('SD', 'Unit SD');
+    $employees = Employee::factory()->count(4)->create();
+    $draft = payroll07Payroll($unit, ['employee_id' => $employees[0]->id]);
+    $unchanged = payroll07Payroll($unit, ['employee_id' => $employees[1]->id]);
+    $final = payroll07Payroll($unit, ['employee_id' => $employees[2]->id, 'status' => PayrollStatus::Final]);
+    $paid = payroll07Payroll($unit, ['employee_id' => $employees[3]->id, 'payment_status' => PayrollPaymentStatus::Paid]);
+    $attendanceItem = payroll07Item($draft, 'Transport 01', [
+        'component_code' => 'TRANSPORT_01',
+        'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
+        'quantity' => '1.00',
+        'rate' => '100.00',
+        'amount' => '100.00',
+    ]);
+    $manualItem = payroll07Item($draft, 'Transport 02', [
+        'quantity' => '3.00',
+        'rate' => '50.00',
+        'amount' => '150.00',
+    ]);
+    payroll07Item($unchanged, 'Transport 01', [
+        'component_code' => 'TRANSPORT_01',
+        'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
+        'quantity' => '2.00',
+        'rate' => '100.00',
+        'amount' => '200.00',
+    ]);
+    $finalItem = payroll07Item($final, 'Transport 01', [
+        'component_code' => 'TRANSPORT_01',
+        'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
+        'quantity' => '1.00',
+        'rate' => '100.00',
+        'amount' => '100.00',
+    ]);
+    $paidItem = payroll07Item($paid, 'Transport 01', [
+        'component_code' => 'TRANSPORT_01',
+        'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
+        'quantity' => '1.00',
+        'rate' => '100.00',
+        'amount' => '100.00',
+    ]);
+    $rows = $employees->map(fn (Employee $employee): array => [
+        'employee' => ['id' => $employee->id],
+        'report_total_hadir' => 2,
+    ])->all();
+    $attendanceRecap = Mockery::mock(AttendanceRecapService::class);
+    $attendanceRecap->shouldReceive('exportProjection')
+        ->once()
+        ->with(Mockery::type(User::class), 2026, 12, null)
+        ->andReturn([
+            'chunks' => (function () use ($rows): Generator {
+                yield $rows;
+            })(),
+        ]);
+    $this->app->instance(AttendanceRecapService::class, $attendanceRecap);
+
+    $result = app(PayrollQuantityInputService::class)->synchronizeAttendance(
+        payroll07User(User::ROLE_ADMIN_PAYROLL),
+        2026,
+        12,
+        null,
+    );
+
+    expect($result)->toBe(['updated_count' => 1, 'unchanged_count' => 1, 'skipped_count' => 2])
+        ->and($attendanceItem->fresh()->quantity)->toBe('2.00')
+        ->and($attendanceItem->fresh()->rate)->toBe('100.00')
+        ->and($attendanceItem->fresh()->amount)->toBe('200.00')
+        ->and($manualItem->fresh()->quantity)->toBe('3.00')
+        ->and($manualItem->fresh()->rate)->toBe('50.00')
+        ->and($manualItem->fresh()->amount)->toBe('150.00')
+        ->and($draft->fresh()->total_earnings)->toBe('350.00')
+        ->and($draft->fresh()->net_amount)->toBe('350.00')
+        ->and($finalItem->fresh()->quantity)->toBe('1.00')
+        ->and($paidItem->fresh()->quantity)->toBe('1.00');
+});
+
+it('bulk synchronization covers payrolls beyond the current page and respects selected unit scope', function () {
+    $sd = payroll07Unit('SD', 'Unit SD');
+    $smp = payroll07Unit('SMP', 'Unit SMP');
+    $sdEmployees = Employee::factory()->count(11)->create();
+    $rows = [];
+
+    foreach ($sdEmployees as $employee) {
+        $payroll = payroll07Payroll($sd, ['employee_id' => $employee->id]);
+        payroll07Item($payroll, 'Transport 01', [
+            'component_code' => 'TRANSPORT_01',
+            'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
+            'quantity' => '1.00',
+            'rate' => '10.00',
+            'amount' => '10.00',
+        ]);
+        $rows[] = ['employee' => ['id' => $employee->id], 'report_total_hadir' => 2];
+    }
+
+    $outsideEmployee = Employee::factory()->create();
+    $outsideItem = payroll07Item(payroll07Payroll($smp, ['employee_id' => $outsideEmployee->id]), 'Transport 01', [
+        'component_code' => 'TRANSPORT_01',
+        'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
+        'quantity' => '1.00',
+        'rate' => '10.00',
+        'amount' => '10.00',
+    ]);
+    $attendanceRecap = Mockery::mock(AttendanceRecapService::class);
+    $attendanceRecap->shouldReceive('exportProjection')
+        ->once()
+        ->with(Mockery::type(User::class), 2026, 12, $sd->id)
+        ->andReturn([
+            'chunks' => (function () use ($rows): Generator {
+                yield array_slice($rows, 0, 6);
+                yield array_slice($rows, 6);
+            })(),
+        ]);
+    $this->app->instance(AttendanceRecapService::class, $attendanceRecap);
+
+    $result = app(PayrollQuantityInputService::class)->synchronizeAttendance(
+        payroll07User(User::ROLE_ADMIN_PAYROLL),
+        2026,
+        12,
+        $sd->id,
+    );
+
+    expect($result)->toBe(['updated_count' => 11, 'unchanged_count' => 0, 'skipped_count' => 0])
+        ->and(PayrollItem::query()->whereIn('payroll_id', Payroll::query()->where('primary_unit_id', $sd->id)->select('id'))->where('quantity', '2.00')->count())->toBe(11)
+        ->and($outsideItem->fresh()->quantity)->toBe('1.00');
+
+    Livewire::actingAs(payroll07User(User::ROLE_ADMIN_PAYROLL))
+        ->test(PayrollQuantityInput::class)
+        ->set('unitFilter', (string) $sd->id)
+        ->set('search', 'pegawai-yang-tidak-ada')
+        ->assertSeeHtml('data-testid="sync-payroll-attendance"');
+});
+
+it('prevents TU cross-unit synchronization and keeps unsaved input out of the confirmation flow', function () {
+    $sd = payroll07Unit('SD', 'Unit SD');
+    $smp = payroll07Unit('SMP', 'Unit SMP');
+    $item = payroll07Item(payroll07Payroll($sd), 'Transport 01', [
+        'component_code' => 'TRANSPORT_01',
+        'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
+        'quantity' => '1.00',
+    ]);
+    $tu = payroll07Tu();
+
+    expect(fn () => app(PayrollQuantityInputService::class)->synchronizeAttendance($tu, 2026, 12, $smp->id))
+        ->toThrow(ValidationException::class);
+
+    Livewire::actingAs($tu)
+        ->test(PayrollQuantityInput::class)
+        ->set('quantityInputs.'.$item->id, '9')
+        ->call('openAttendanceSyncConfirmation')
+        ->assertSet('bulkSyncConfirmation', '')
+        ->assertDispatched('annur-toast', type: 'error')
+        ->assertSet('quantityInputs.'.$item->id, '9');
+});
+
+it('synchronizes payroll configuration in bulk while preserving quantities and denying TU access', function () {
+    $unit = payroll07Unit('SD', 'Unit SD');
+    $employee = Employee::factory()->create();
+    $manualComponent = PayrollComponent::factory()->create([
+        'code' => 'INSENTIF_EKSKUL',
+        'name' => 'Insentif Ekskul',
+        'type' => PayrollComponentType::Earning,
+        'calculation_method' => PayrollCalculationMethod::ManualQuantityXRate,
+        'tu_can_input_quantity' => true,
+        'is_active' => true,
+    ]);
+    $attendanceComponent = PayrollComponent::factory()->create([
+        'code' => 'TRANSPORT_01',
+        'name' => 'Transport 01',
+        'type' => PayrollComponentType::Earning,
+        'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
+        'tu_can_input_quantity' => true,
+        'is_active' => true,
+    ]);
+    EmployeePayrollComponent::factory()->create([
+        'employee_id' => $employee->id,
+        'payroll_component_id' => $manualComponent->id,
+        'rate' => '200.00',
+        'fixed_amount' => null,
+    ]);
+    EmployeePayrollComponent::factory()->create([
+        'employee_id' => $employee->id,
+        'payroll_component_id' => $attendanceComponent->id,
+        'rate' => '20.00',
+        'fixed_amount' => null,
+    ]);
+    $payroll = payroll07Payroll($unit, ['employee_id' => $employee->id]);
+    $manualItem = payroll07Item($payroll, 'Insentif Ekskul', [
+        'payroll_component_id' => $manualComponent->id,
+        'component_code' => 'INSENTIF_EKSKUL',
+        'calculation_method' => PayrollCalculationMethod::ManualQuantityXRate,
+        'quantity' => '3.00',
+        'rate' => '100.00',
+        'amount' => '300.00',
+    ]);
+    $attendanceItem = payroll07Item($payroll, 'Transport 01', [
+        'payroll_component_id' => $attendanceComponent->id,
+        'component_code' => 'TRANSPORT_01',
+        'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
+        'quantity' => '7.00',
+        'rate' => '10.00',
+        'amount' => '70.00',
+    ]);
+    $finalPayroll = payroll07Payroll($unit, [
+        'employee_id' => Employee::factory()->create()->id,
+        'status' => PayrollStatus::Final,
+        'total_earnings' => '50.00',
+        'net_amount' => '50.00',
+    ]);
+
+    $service = app(PayrollSynchronizationService::class);
+    $result = $service->synchronizePayrollConfiguration(
+        payroll07User(User::ROLE_ADMIN_PAYROLL),
+        2026,
+        12,
+        $unit->id,
+    );
+
+    expect($result)->toBe(['updated_count' => 1, 'unchanged_count' => 0, 'skipped_count' => 1])
+        ->and($manualItem->fresh()->quantity)->toBe('3.00')
+        ->and($manualItem->fresh()->rate)->toBe('200.00')
+        ->and($manualItem->fresh()->amount)->toBe('600.00')
+        ->and($attendanceItem->fresh()->quantity)->toBe('7.00')
+        ->and($attendanceItem->fresh()->rate)->toBe('20.00')
+        ->and($attendanceItem->fresh()->amount)->toBe('140.00')
+        ->and($payroll->fresh()->total_earnings)->toBe('740.00')
+        ->and($payroll->fresh()->net_amount)->toBe('740.00')
+        ->and($finalPayroll->fresh()->net_amount)->toBe('50.00')
+        ->and(fn () => $service->synchronizePayrollConfiguration(payroll07Tu(), 2026, 12, $unit->id))
+        ->toThrow(AuthorizationException::class);
+
+    Livewire::actingAs(payroll07User(User::ROLE_ADMIN_PAYROLL))
+        ->test(PayrollQuantityInput::class)
+        ->assertSeeHtml('data-testid="sync-payroll-configuration"');
+
+    Livewire::actingAs(payroll07Tu())
+        ->test(PayrollQuantityInput::class)
+        ->assertDontSeeHtml('data-testid="sync-payroll-configuration"');
 });

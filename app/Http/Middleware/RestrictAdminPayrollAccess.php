@@ -23,11 +23,14 @@ class RestrictAdminPayrollAccess
         'attendance-report.index',
         'attendance-report.export',
         'attendance-report.pdf',
+        'payroll-dashboard.index',
         'payroll-components.index',
         'payroll-employee-configuration.index',
         'monthly-payroll.index',
         'payroll-fix.edit',
         'payroll-quantity-input.index',
+        'payroll-report.index',
+        'payroll-report.export',
         'profile.edit',
         'profile.update',
         'password.update',
@@ -43,11 +46,13 @@ class RestrictAdminPayrollAccess
         'daily-attendance-monitoring',
         'attendance-recap',
         'attendance-report',
+        'payroll-dashboard',
         'payroll-component-management',
         'payroll-employee-configuration',
         'monthly-payroll-management',
         'payroll-fix',
         'payroll-quantity-input',
+        'payroll-report',
     ];
 
     /**

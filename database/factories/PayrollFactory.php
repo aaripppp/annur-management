@@ -34,6 +34,7 @@ class PayrollFactory extends Factory
             'employee_number' => fake()->unique()->numerify('PAY-########'),
             'employee_name' => fake()->name(),
             'position' => fake()->optional()->jobTitle(),
+            'employee_joined_at' => fake()->optional()->date(),
             'primary_unit_id' => SchoolUnit::factory(),
             'primary_unit_code' => fake()->unique()->bothify('UNIT-###??'),
             'primary_unit_name' => fake()->company(),

@@ -14,7 +14,6 @@ use App\Models\SchoolUnit;
 use App\Models\User;
 use App\Support\AttendanceRecapPeriod;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -48,12 +47,6 @@ class PayrollGenerationService
             SchoolUnit::query()->findOrFail($schoolUnitId);
         }
 
-        $components = PayrollComponent::query()
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get();
-        $componentIds = $components->modelKeys();
         $projection = $this->attendanceRecapService->exportProjection(
             $actor,
             $year,
@@ -84,7 +77,7 @@ class PayrollGenerationService
                 continue;
             }
 
-            $employees = $this->employeesForRows($scopedRows, $componentIds);
+            $employees = $this->employeesForRows($scopedRows);
 
             foreach ($scopedRows as $row) {
                 $employeeId = (int) $row['employee']['id'];
@@ -112,7 +105,6 @@ class PayrollGenerationService
                 $created = $this->createPayroll(
                     $employee,
                     $row,
-                    $components,
                     $period,
                 );
 
@@ -139,10 +131,9 @@ class PayrollGenerationService
 
     /**
      * @param  Collection<int,array<string,mixed>>  $rows
-     * @param  list<int>  $componentIds
      * @return EloquentCollection<int,Employee>
      */
-    private function employeesForRows(Collection $rows, array $componentIds): EloquentCollection
+    private function employeesForRows(Collection $rows): EloquentCollection
     {
         $employeeIds = $rows
             ->pluck('employee.id')
@@ -152,8 +143,7 @@ class PayrollGenerationService
         return Employee::query()
             ->with([
                 'bankAccount:id,employee_id,is_active',
-                'payrollComponents' => fn (HasMany $query): HasMany => $query
-                    ->whereIn('payroll_component_id', $componentIds),
+                'payrollComponents',
             ])
             ->whereIn('id', $employeeIds)
             ->get()
@@ -162,16 +152,14 @@ class PayrollGenerationService
 
     /**
      * @param  array<string,mixed>  $row
-     * @param  EloquentCollection<int,PayrollComponent>  $components
      */
     private function createPayroll(
         Employee $employee,
         array $row,
-        EloquentCollection $components,
         AttendanceRecapPeriod $period,
     ): ?bool {
         try {
-            return DB::transaction(function () use ($employee, $row, $components, $period): ?bool {
+            return DB::transaction(function () use ($employee, $row, $period): ?bool {
                 $lockedEmployee = Employee::query()
                     ->whereKey($employee->id)
                     ->lockForUpdate()
@@ -191,15 +179,6 @@ class PayrollGenerationService
                     return false;
                 }
 
-                $configurations = $employee->payrollComponents->keyBy('payroll_component_id');
-                $items = $components
-                    ->map(fn (PayrollComponent $component): array => $this->itemAttributes(
-                        $component,
-                        $configurations->get($component->id),
-                        $row,
-                    ))
-                    ->all();
-                $totals = $this->totals($items);
                 $primaryUnit = $row['primary_unit'];
                 $payroll = Payroll::query()->create([
                     'employee_id' => $lockedEmployee->id,
@@ -210,15 +189,34 @@ class PayrollGenerationService
                     'employee_number' => $lockedEmployee->employee_number,
                     'employee_name' => $lockedEmployee->name,
                     'position' => $lockedEmployee->position,
+                    'employee_joined_at' => $lockedEmployee->joined_at?->toDateString(),
                     'primary_unit_id' => (int) $primaryUnit['id'],
                     'primary_unit_code' => (string) $primaryUnit['code'],
                     'primary_unit_name' => (string) $primaryUnit['name'],
                     'status' => PayrollStatus::Draft,
                     'payment_status' => PayrollPaymentStatus::Unpaid,
-                    ...$totals,
+                    'total_earnings' => '0.00',
+                    'total_deductions' => '0.00',
+                    'net_amount' => '0.00',
                 ]);
+                $components = PayrollComponent::query()
+                    ->where('is_active', true)
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+                $configurations = $employee->payrollComponents->keyBy('payroll_component_id');
+                $items = $components
+                    ->map(fn (PayrollComponent $component): array => $this->itemAttributes(
+                        $component,
+                        $configurations->get($component->id),
+                        $row,
+                    ))
+                    ->all();
+                $totals = $this->totals($items);
 
                 $payroll->items()->createMany($items);
+                $payroll->update($totals);
 
                 return true;
             }, attempts: 3);

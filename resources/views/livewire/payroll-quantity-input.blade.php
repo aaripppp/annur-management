@@ -4,13 +4,29 @@
             <h1 class="text-display-sm font-display-sm text-on-surface">Input Data Payroll</h1>
             <p class="mt-1 text-body-md text-on-surface-variant">Input quantity komponen payroll yang diizinkan untuk periode terpilih.</p>
         </div>
-        @if ($columns->isNotEmpty() && $payrolls->getCollection()->contains(fn ($payroll) => $payroll->status === \App\Enums\PayrollStatus::Draft && $payroll->payment_status === \App\Enums\PayrollPaymentStatus::Unpaid))
-            <button type="button" wire:click="save" wire:loading.attr="disabled" wire:target="save" data-testid="save-payroll-quantities" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-label-lg text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-                <span wire:loading.remove wire:target="save" class="material-symbols-outlined text-[20px]" aria-hidden="true">save</span>
-                <span wire:loading wire:target="save" class="material-symbols-outlined animate-spin text-[20px]" aria-hidden="true">progress_activity</span>
-                <span wire:loading.remove wire:target="save">Simpan</span>
-                <span wire:loading wire:target="save">Menyimpan...</span>
-            </button>
+        @if ($canSynchronizeAttendance || $canSynchronizePayroll || ($columns->isNotEmpty() && $payrolls->getCollection()->contains(fn ($payroll) => $payroll->status === \App\Enums\PayrollStatus::Draft && $payroll->payment_status === \App\Enums\PayrollPaymentStatus::Unpaid)))
+            <div class="flex flex-wrap items-center gap-3">
+                @if ($canSynchronizeAttendance)
+                    <button type="button" wire:click="openAttendanceSyncConfirmation" wire:loading.attr="disabled" wire:target="openAttendanceSyncConfirmation,synchronizeAttendance" data-testid="sync-payroll-attendance" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl border border-primary px-5 py-2.5 font-label-lg text-primary hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-60">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">refresh</span>
+                        <span>Sinkronisasi Absensi</span>
+                    </button>
+                @endif
+                @if ($canSynchronizePayroll)
+                    <button type="button" wire:click="openPayrollSyncConfirmation" wire:loading.attr="disabled" wire:target="openPayrollSyncConfirmation,synchronizePayrollConfiguration" data-testid="sync-payroll-configuration" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl border border-primary px-5 py-2.5 font-label-lg text-primary hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-60">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">layers</span>
+                        <span>Sinkronisasi Payroll</span>
+                    </button>
+                @endif
+                @if ($payrolls->getCollection()->contains(fn ($payroll) => $payroll->status === \App\Enums\PayrollStatus::Draft && $payroll->payment_status === \App\Enums\PayrollPaymentStatus::Unpaid))
+                    <button type="button" wire:click="save" wire:loading.attr="disabled" wire:target="save" data-testid="save-payroll-quantities" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-label-lg text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
+                        <span wire:loading.remove wire:target="save" class="material-symbols-outlined text-[20px]" aria-hidden="true">save</span>
+                        <span wire:loading wire:target="save" class="material-symbols-outlined animate-spin text-[20px]" aria-hidden="true">progress_activity</span>
+                        <span wire:loading.remove wire:target="save">Simpan</span>
+                        <span wire:loading wire:target="save">Menyimpan...</span>
+                    </button>
+                @endif
+            </div>
         @endif
     </div>
 
@@ -20,6 +36,9 @@
             <p class="mt-0.5 text-body-sm text-on-surface-variant" data-testid="payroll-quantity-period">{{ $periodLabel }}</p>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 {{ $isTuUnit ? 'xl:grid-cols-3' : 'xl:grid-cols-4' }}">
+            <label class="text-label-sm text-on-surface-variant">PENCARIAN
+                <input type="search" wire:model.live.debounce.300ms="search" data-testid="payroll-quantity-search" class="mt-1 w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary" placeholder="Nama atau NIP pegawai...">
+            </label>
             <label class="text-label-sm text-on-surface-variant">BULAN
                 <select wire:model.live="month" data-testid="payroll-quantity-month" class="mt-1 w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary">
                     @foreach ($months as $value => $label)
@@ -44,9 +63,6 @@
                     </select>
                 </label>
             @endif
-            <label class="text-label-sm text-on-surface-variant">PENCARIAN
-                <input type="search" wire:model.live.debounce.300ms="search" data-testid="payroll-quantity-search" class="mt-1 w-full rounded-lg border-outline-variant focus:border-primary focus:ring-primary" placeholder="Nama atau NIP...">
-            </label>
         </div>
     </section>
 
@@ -102,14 +118,28 @@
                                 </td>
                                 <td class="px-5 py-4 text-body-md text-on-surface">{{ $payroll->primary_unit_name }}</td>
                                 @foreach ($columns as $column)
-                                    @php($item = $rowItems->get($column->payroll_component_id))
+                                    @php
+                                        $item = $rowItems->get($column->payroll_component_id);
+                                        $showRate = $item !== null && in_array((string) $item->component_code, ['INSENTIF_PRAMUKA', 'INSENTIF_EKSKUL', 'INSENTIF_BIMBEL_PROYEK'], true);
+                                        $rateLabel = $showRate ? 'Rp'.number_format((float) $item->rate, 0, ',', '.') : null;
+                                    @endphp
                                     <td wire:key="payroll-quantity-cell-{{ $payroll->id }}-{{ $column->payroll_component_id }}" class="px-5 py-3 text-center">
                                         @if ($item === null)
                                             <span class="text-on-surface-variant">—</span>
                                         @elseif ($isEditable)
-                                            <input type="text" inputmode="decimal" wire:model="quantityInputs.{{ $item->id }}" data-testid="payroll-quantity-item-{{ $item->id }}" class="mx-auto w-28 rounded-lg border-outline-variant text-right font-numeric-data focus:border-primary focus:ring-primary" aria-label="{{ $column->component_name }} untuk {{ $payroll->employee_name }}">
+                                            <div class="inline-flex items-center justify-center gap-2 whitespace-nowrap">
+                                                <input type="text" inputmode="decimal" wire:model="quantityInputs.{{ $item->id }}" data-testid="payroll-quantity-item-{{ $item->id }}" class="w-28 shrink-0 rounded-lg border-outline-variant text-right font-numeric-data focus:border-primary focus:ring-primary" aria-label="{{ $column->component_name }} untuk {{ $payroll->employee_name }}">
+                                                @if ($showRate)
+                                                    <span class="shrink-0 whitespace-nowrap text-label-sm text-on-surface-variant" data-testid="payroll-quantity-rate-{{ $item->id }}">{{ $rateLabel }}</span>
+                                                @endif
+                                            </div>
                                         @else
-                                            <span class="font-numeric-data text-on-surface">{{ str_contains((string) ($item->quantity ?? '0'), '.') ? rtrim(rtrim((string) $item->quantity, '0'), '.') : (string) ($item->quantity ?? '0') }}</span>
+                                            <div class="inline-flex items-center justify-center gap-2 whitespace-nowrap">
+                                                <span class="font-numeric-data text-on-surface">{{ str_contains((string) ($item->quantity ?? '0'), '.') ? rtrim(rtrim((string) $item->quantity, '0'), '.') : (string) ($item->quantity ?? '0') }}</span>
+                                                @if ($showRate)
+                                                    <span class="shrink-0 whitespace-nowrap text-label-sm text-on-surface-variant" data-testid="payroll-quantity-rate-{{ $item->id }}">{{ $rateLabel }}</span>
+                                                @endif
+                                            </div>
                                         @endif
                                     </td>
                                 @endforeach
@@ -128,4 +158,6 @@
             <div class="border-t border-outline-variant p-4">{{ $payrolls->links(data: ['scrollTo' => false]) }}</div>
         </section>
     @endif
+
+    @include('livewire.payroll.partials.payroll-bulk-sync-confirmation')
 </div>

@@ -273,7 +273,7 @@ it('normalizes positions after explicitly releasing an inactive shift', function
     ]);
 });
 
-it('rejects duplicate fake and incomplete explicit orders', function () {
+it('rejects duplicate and fake explicit orders', function () {
     $service = allowedShiftCfgService();
     $group = allowedShiftCfgGroup();
     $first = allowedShiftCfgShift();
@@ -296,17 +296,82 @@ it('rejects duplicate fake and incomplete explicit orders', function () {
             [$first->id, $second->id, 999999],
             [],
             $service->stateVersion($group->id),
-        ))->toThrow(ValidationException::class)
-        ->and(fn () => $service->syncOrdered(
-            $group->id,
-            [$first->id],
-            [],
-            $service->stateVersion($group->id),
         ))->toThrow(ValidationException::class);
 
     expect(allowedShiftCfgRows($group))->toBe([
         ['work_shift_id' => $first->id, 'sort_order' => 1],
         ['work_shift_id' => $second->id, 'sort_order' => 2],
+    ]);
+});
+
+it('removes an unchecked active shift from the explicit order without releasing it', function () {
+    $service = allowedShiftCfgService();
+    $group = allowedShiftCfgGroup();
+    $first = allowedShiftCfgShift();
+    $second = allowedShiftCfgShift();
+    $service->syncOrdered(
+        $group->id,
+        [$first->id, $second->id],
+        [],
+        $service->stateVersion($group->id),
+    );
+
+    $service->syncOrdered(
+        $group->id,
+        [$first->id],
+        [],
+        $service->stateVersion($group->id),
+    );
+
+    expect(allowedShiftCfgRows($group))->toBe([
+        ['work_shift_id' => $first->id, 'sort_order' => 1],
+    ]);
+});
+
+it('saves an empty allowed shift list when every active shift is unchecked', function () {
+    $service = allowedShiftCfgService();
+    $group = allowedShiftCfgGroup();
+    $first = allowedShiftCfgShift();
+    $second = allowedShiftCfgShift();
+    $service->syncOrdered(
+        $group->id,
+        [$first->id, $second->id],
+        [],
+        $service->stateVersion($group->id),
+    );
+
+    $service->syncOrdered(
+        $group->id,
+        [],
+        [],
+        $service->stateVersion($group->id),
+    );
+
+    expect($group->fresh()->allowedShifts)->toHaveCount(0);
+});
+
+it('keeps inactive shifts linked while unchecking all active shifts', function () {
+    $service = allowedShiftCfgService();
+    $group = allowedShiftCfgGroup();
+    $active = allowedShiftCfgShift();
+    $inactive = allowedShiftCfgShift();
+    $service->syncOrdered(
+        $group->id,
+        [$active->id, $inactive->id],
+        [],
+        $service->stateVersion($group->id),
+    );
+    $inactive->update(['is_active' => false]);
+
+    $service->syncOrdered(
+        $group->id,
+        [$inactive->id],
+        [],
+        $service->stateVersion($group->id),
+    );
+
+    expect(allowedShiftCfgRows($group))->toBe([
+        ['work_shift_id' => $inactive->id, 'sort_order' => 1],
     ]);
 });
 

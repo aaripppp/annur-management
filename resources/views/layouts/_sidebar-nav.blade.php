@@ -1,6 +1,6 @@
 @php
     $isStaffingActive = ($isStaffingActive ?? false) || request()->routeIs('employees.*', 'school-units.*', 'attendance-locations.*', 'daily-attendance-monitoring.*', 'attendance-recap.*', 'attendance-report.*', 'attendance-selfie-maintenance.*', 'employee-schedules.*', 'attendance-group-work-schedules.*', 'attendance-group-calendar.*', 'work-shifts.*', 'schedule-templates.*', 'bulk-schedule-assignments.*');
-    $isPayrollActive = ($isPayrollActive ?? false) || request()->routeIs('payroll-components.*', 'payroll-employee-configuration.*', 'monthly-payroll.*', 'payroll-fix.*', 'payroll-quantity-input.*');
+    $isPayrollActive = ($isPayrollActive ?? false) || request()->routeIs('payroll-dashboard.*', 'payroll-components.*', 'payroll-employee-configuration.*', 'monthly-payroll.*', 'payroll-fix.*', 'payroll-quantity-input.*', 'payroll-report.*');
 @endphp
 
 <!-- Sidebar header -->
@@ -240,6 +240,10 @@
                     <span class="material-symbols-outlined text-[20px] transition-transform duration-200" :class="payrollOpen ? 'rotate-180' : ''" data-icon="expand_more">expand_more</span>
                 </button>
                 <div id="nav-payroll-panel" role="region" aria-labelledby="nav-payroll-toggle" class="ml-4 pl-3 border-l-2 border-on-primary-fixed-variant/50 flex flex-col gap-1" x-show="payrollOpen" x-transition>
+                    <a class="{{ request()->routeIs('payroll-dashboard.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-dashboard.index') }}">
+                        <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="dashboard">dashboard</span>
+                        <span>Dashboard Payroll</span>
+                    </a>
                     <a class="{{ request()->routeIs('payroll-components.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-components.index') }}">
                         <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="tune">tune</span>
                         <span>Master Komponen Gaji</span>
@@ -255,6 +259,10 @@
                     <a class="{{ request()->routeIs('monthly-payroll.*', 'payroll-fix.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('monthly-payroll.index') }}">
                         <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_month">calendar_month</span>
                         <span>Penggajian Bulanan</span>
+                    </a>
+                    <a class="{{ request()->routeIs('payroll-report.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-report.index') }}">
+                        <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="summarize">summarize</span>
+                        <span>Laporan Payroll</span>
                     </a>
                 </div>
             </div>
@@ -517,6 +525,10 @@
                 <span class="material-symbols-outlined text-[20px] transition-transform duration-200" :class="payrollOpen ? 'rotate-180' : ''" data-icon="expand_more">expand_more</span>
             </button>
             <div id="nav-payroll-panel" role="region" aria-labelledby="nav-payroll-toggle" class="ml-4 pl-3 border-l-2 border-on-primary-fixed-variant/50 flex flex-col gap-1" x-show="payrollOpen" x-transition>
+                <a class="{{ request()->routeIs('payroll-dashboard.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-dashboard.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="dashboard">dashboard</span>
+                    <span>Dashboard Payroll</span>
+                </a>
                 <a class="{{ request()->routeIs('payroll-components.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-components.index') }}">
                     <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="tune">tune</span>
                     <span>Master Komponen Gaji</span>
@@ -532,6 +544,10 @@
                 <a class="{{ request()->routeIs('monthly-payroll.*', 'payroll-fix.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('monthly-payroll.index') }}">
                     <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_month">calendar_month</span>
                     <span>Penggajian Bulanan</span>
+                </a>
+                <a class="{{ request()->routeIs('payroll-report.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-report.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="summarize">summarize</span>
+                    <span>Laporan Payroll</span>
                 </a>
             </div>
         </div>

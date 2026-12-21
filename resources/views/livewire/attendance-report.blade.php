@@ -18,6 +18,13 @@
 
     <section class="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5" aria-label="Filter laporan absensi">
         <div class="grid gap-4 lg:grid-cols-4">
+            <label class="text-label-md text-on-surface">Cari Pegawai
+                <span class="relative mt-1 block">
+                    <span class="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] text-on-surface-variant" aria-hidden="true">search</span>
+                    <input type="search" wire:model.live.debounce.300ms="search" data-testid="attendance-report-search" maxlength="100" class="block min-h-11 w-full rounded-xl border-outline-variant bg-surface-container-lowest pl-10 text-body-md focus:border-primary focus:ring-primary" placeholder="Nama atau NIP pegawai...">
+                </span>
+                @error('search')<span class="mt-1 block text-body-sm text-error">{{ $message }}</span>@enderror
+            </label>
             <div class="text-label-md text-on-surface">
                 <span>Periode</span>
                 <div class="mt-1 flex items-center gap-2">
@@ -52,13 +59,6 @@
                 @error('employmentTypeFilter')<span class="mt-1 block text-body-sm text-error">{{ $message }}</span>@enderror
             </label>
 
-            <label class="text-label-md text-on-surface">Cari Pegawai
-                <span class="relative mt-1 block">
-                    <span class="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] text-on-surface-variant" aria-hidden="true">search</span>
-                    <input type="search" wire:model.live.debounce.300ms="search" data-testid="attendance-report-search" maxlength="100" class="block min-h-11 w-full rounded-xl border-outline-variant bg-surface-container-lowest pl-10 text-body-md focus:border-primary focus:ring-primary" placeholder="Nama atau NIP...">
-                </span>
-                @error('search')<span class="mt-1 block text-body-sm text-error">{{ $message }}</span>@enderror
-            </label>
         </div>
         <p class="mt-4 text-body-sm text-on-surface-variant">Periode aktif: <span class="font-semibold text-on-surface">{{ $period['label'] }}</span> (26–25).</p>
     </section>
@@ -111,7 +111,7 @@
             $tableReport = $table['report'];
             $employees = $tableReport['employees'];
             $sessionSlotCount = $tableReport['session_slot_count'];
-            $totalColumnCount = 3 + count($tableReport['period']['dates']) + 4;
+            $totalColumnCount = 3 + count($tableReport['period']['dates']) + 5;
         @endphp
         <section class="relative max-w-full overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-sm" aria-labelledby="{{ $tableKey }}-attendance-report-title" data-testid="{{ $tableKey }}-attendance-report-section">
             <div class="flex flex-wrap items-center justify-between gap-4 border-b border-outline-variant bg-surface-container-low px-4 py-4 sm:px-5">
@@ -156,7 +156,7 @@
                                     <span class="mt-0.5 block whitespace-nowrap font-numeric-data text-title-sm font-bold text-on-surface">{{ $headerDate->format('d') }} {{ strtoupper($headerDate->translatedFormat('M')) }}</span>
                                 </th>
                             @endforeach
-                            @foreach(['H', 'I', 'S', 'A'] as $totalIndicator)
+                            @foreach(['H', 'I', 'S', 'A', 'T'] as $totalIndicator)
                                 <th scope="col" data-testid="{{ $tableKey }}-total-header-{{ strtolower($totalIndicator) }}" class="sticky top-0 z-30 h-16 w-14 min-w-14 whitespace-nowrap border-b border-r border-outline-variant bg-surface-container-low px-2 py-2 text-center font-bold text-on-surface-variant last:border-r-0"><span class="sr-only">Total </span>{{ $totalIndicator }}</th>
                             @endforeach
                         </tr>
@@ -207,17 +207,20 @@
                                                     @php
                                                         $entryIndicator = $entry['indicator'] ?? null;
                                                         $entryHasActualAttendance = ($entry['has_actual_attendance'] ?? false) === true;
+                                                        $entryIsLate = ($entry['is_late'] ?? false) === true;
                                                     @endphp
-                                                    @foreach(($entry['display_lines'] ?? []) as $displayLine)
-                                                        @if(in_array($entryIndicator, ['I', 'S', 'A'], true) || ($entryIndicator === 'H' && ! $entryHasActualAttendance))
-                                                            <span data-testid="{{ $tableKey }}-cell-{{ $row['employee']['id'] }}-{{ $date['date'] }}-session-status-{{ $loop->parent->iteration }}" class="inline-flex min-h-6 items-center justify-center rounded-full px-2 font-label-sm font-bold ring-1 {{ $sessionStatusPresentation[$entryIndicator] }}">{{ $displayLine }}</span>
-                                                        @else
-                                                            @php
-                                                                $displayTimeIndex++;
-                                                            @endphp
-                                                            <span data-testid="{{ $tableKey }}-cell-{{ $row['employee']['id'] }}-{{ $date['date'] }}-time-{{ $displayTimeIndex }}" class="block whitespace-nowrap leading-5">{{ $displayLine }}</span>
-                                                        @endif
-                                                    @endforeach
+                                                    <span data-testid="{{ $tableKey }}-cell-{{ $row['employee']['id'] }}-{{ $date['date'] }}-session-{{ $loop->iteration }}" class="flex w-full flex-col items-center rounded px-1 py-0.5 {{ $entryIsLate ? 'bg-[#FECDD3] text-[#9F1239]' : '' }}">
+                                                        @foreach(($entry['display_lines'] ?? []) as $displayLine)
+                                                            @if(in_array($entryIndicator, ['I', 'S', 'A'], true) || ($entryIndicator === 'H' && ! $entryHasActualAttendance))
+                                                                <span data-testid="{{ $tableKey }}-cell-{{ $row['employee']['id'] }}-{{ $date['date'] }}-session-status-{{ $loop->parent->iteration }}" class="inline-flex min-h-6 items-center justify-center rounded-full px-2 font-label-sm font-bold ring-1 {{ $sessionStatusPresentation[$entryIndicator] }}">{{ $displayLine }}</span>
+                                                            @else
+                                                                @php
+                                                                    $displayTimeIndex++;
+                                                                @endphp
+                                                                <span data-testid="{{ $tableKey }}-cell-{{ $row['employee']['id'] }}-{{ $date['date'] }}-time-{{ $displayTimeIndex }}" class="block whitespace-nowrap leading-5">{{ $displayLine }}</span>
+                                                            @endif
+                                                        @endforeach
+                                                    </span>
                                                 @endforeach
                                             </span>
                                         </td>
@@ -226,7 +229,7 @@
                                             <span class="inline-flex min-h-8 items-center justify-center rounded-full px-3 font-label-md font-bold ring-1 {{ $statusPresentation[$indicator]['badge'] }}">{{ $statusPresentation[$indicator]['label'] }}</span>
                                         </td>
                                     @elseif($indicator === 'H' && $hasActualTime)
-                                        <td data-testid="{{ $tableKey }}-cell-{{ $row['employee']['id'] }}-{{ $date['date'] }}" class="border-b border-r border-outline-variant px-2 py-3 text-center align-middle font-numeric-data text-body-sm font-medium tabular-nums text-on-surface">
+                                        <td data-testid="{{ $tableKey }}-cell-{{ $row['employee']['id'] }}-{{ $date['date'] }}" class="border-b border-r border-outline-variant px-2 py-3 text-center align-middle font-numeric-data text-body-sm font-medium tabular-nums {{ ($cell['is_late'] ?? false) ? 'bg-[#FECDD3] text-[#9F1239]' : 'text-on-surface' }}">
                                             <span class="flex flex-col items-center gap-0.5">
                                                 @foreach($timeLines as $timeLine)
                                                     <span data-testid="{{ $tableKey }}-cell-{{ $row['employee']['id'] }}-{{ $date['date'] }}-time-{{ $loop->iteration }}" class="block whitespace-nowrap leading-5">{{ $timeLine }}</span>
@@ -247,6 +250,7 @@
                                 <td data-testid="{{ $tableKey }}-total-i-{{ $row['employee']['id'] }}" class="border-b border-r border-outline-variant bg-blue-50 px-3 py-3 text-center align-middle font-numeric-data font-bold text-blue-900">{{ $row['report_total_izin'] }}</td>
                                 <td data-testid="{{ $tableKey }}-total-s-{{ $row['employee']['id'] }}" class="border-b border-r border-outline-variant bg-amber-50 px-3 py-3 text-center align-middle font-numeric-data font-bold text-amber-950">{{ $row['report_total_sakit'] }}</td>
                                 <td data-testid="{{ $tableKey }}-total-a-{{ $row['employee']['id'] }}" class="border-b border-outline-variant bg-rose-50 px-3 py-3 text-center align-middle font-numeric-data font-bold text-rose-900">{{ $row['report_total_alfa'] }}</td>
+                                <td data-testid="{{ $tableKey }}-total-t-{{ $row['employee']['id'] }}" class="border-b border-outline-variant bg-[#FECDD3] px-3 py-3 text-center align-middle font-numeric-data font-bold text-[#9F1239]">{{ $row['report_total_late'] }}</td>
                             </tr>
                         @empty
                             <tr>
@@ -255,6 +259,11 @@
                         @endforelse
                     </tbody>
                 </table>
+            </div>
+
+            <div class="flex flex-wrap gap-x-5 gap-y-1 border-t border-outline-variant bg-surface-container-low px-4 py-2 text-label-sm text-on-surface-variant sm:px-5" data-testid="{{ $tableKey }}-attendance-report-legend">
+                <span><span class="mr-1 inline-block size-3 rounded-sm bg-[#FECDD3] align-middle"></span>Merah: Hadir terlambat</span>
+                <span><strong class="text-on-surface">T:</strong> Total Telat</span>
             </div>
 
             @if($employees->hasPages())

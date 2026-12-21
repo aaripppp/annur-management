@@ -399,6 +399,54 @@ it('renders both category tables vertically with one column per date and indepen
         ->and($html)->not->toContain('>IN', '>OUT', 'category-tab', 'Pilih Kategori');
 });
 
+it('renders late cells session highlights total T and legends from the shared projection', function () {
+    $general = attendanceReportEmployee(['name' => 'Guru Web Telat']);
+    EmployeeAttendance::factory()->create([
+        'employee_id' => $general->id,
+        'work_date' => '2026-12-10',
+        'occurrence_key' => EmployeeAttendance::regularOccurrenceKey('2026-12-10'),
+        'scheduled_start_at' => '2026-12-10 07:00:00',
+        'scheduled_end_at' => '2026-12-10 16:00:00',
+        'late_tolerance_minutes' => 0,
+        'check_in_at' => '2026-12-10 07:01:00',
+        'check_out_at' => '2026-12-10 16:00:00',
+    ]);
+
+    $satpam = attendanceReportEmployee(['name' => 'Satpam Web Telat']);
+    $group = AttendanceGroup::factory()->shift()->create([
+        'code' => 'SATPAM',
+        'is_attendance_required' => true,
+        'is_active' => true,
+    ]);
+    attendanceReportAssignSecurity($satpam, $group);
+    $onTimeShift = WorkShift::factory()->create(['code' => 'WEB-ONTIME', 'start_time' => '06:00:00', 'end_time' => '14:00:00']);
+    $lateShift = WorkShift::factory()->create(['code' => 'WEB-LATE', 'start_time' => '16:00:00', 'end_time' => '22:00:00']);
+    EmployeeAttendance::factory()->selectedShift($onTimeShift, '2026-12-10')->create([
+        'employee_id' => $satpam->id,
+        'check_in_at' => '2026-12-10 06:15:00',
+        'check_out_at' => '2026-12-10 14:00:00',
+    ]);
+    EmployeeAttendance::factory()->selectedShift($lateShift, '2026-12-10')->create([
+        'employee_id' => $satpam->id,
+        'check_in_at' => '2026-12-10 16:16:00',
+        'check_out_at' => '2026-12-10 22:00:00',
+    ]);
+
+    $html = Livewire::actingAs(attendanceReportUser(User::ROLE_SUPER_ADMIN))
+        ->test(AttendanceReport::class)
+        ->html();
+
+    expect(attendanceReportElement($html, "general-cell-{$general->id}-2026-12-10"))
+        ->toContain('bg-[#FECDD3]', 'text-[#9F1239]', '07:01', '16:00')
+        ->and(attendanceReportElement($html, "general-total-t-{$general->id}"))->toContain('>1</td>')
+        ->and(attendanceReportElement($html, "security-cell-{$satpam->id}-2026-12-10-session-1"))->not->toContain('bg-[#FECDD3]')
+        ->and(attendanceReportElement($html, "security-cell-{$satpam->id}-2026-12-10-session-2"))->toContain('bg-[#FECDD3]', 'text-[#9F1239]')
+        ->and(attendanceReportElement($html, "security-total-t-{$satpam->id}"))->toContain('>1</td>')
+        ->and($html)->toContain('general-total-header-t', 'security-total-header-t')
+        ->and(substr_count($html, 'Merah: Hadir terlambat'))->toBe(2)
+        ->and(substr_count($html, 'T:</strong> Total Telat'))->toBe(2);
+});
+
 it('renders every canonical session and final indicator without exposing times behind I S or A', function () {
     $unit = SchoolUnit::factory()->create(['code' => 'SD']);
     $general = attendanceReportEmployee([
@@ -835,8 +883,8 @@ it('keeps category empty states while omitting table loading banners', function 
         ->and($html)->toContain('Tidak ada Guru &amp; Staff yang sesuai filter.')
         ->and($html)->toContain('data-testid="security-attendance-report-empty"')
         ->and($html)->toContain('Tidak ada Satpam yang sesuai filter.')
-        ->and(attendanceReportElement($html, 'general-attendance-report-empty'))->toContain('colspan="37"')
-        ->and(attendanceReportElement($html, 'security-attendance-report-empty'))->toContain('colspan="37"')
+        ->and(attendanceReportElement($html, 'general-attendance-report-empty'))->toContain('colspan="38"')
+        ->and(attendanceReportElement($html, 'security-attendance-report-empty'))->toContain('colspan="38"')
         ->and($html)->not->toContain('data-testid="general-attendance-report-loading"')
         ->and($html)->not->toContain('data-testid="security-attendance-report-loading"')
         ->and($html)->not->toContain('Memperbarui tabel Guru &amp; Staff', 'Memperbarui tabel Satpam');

@@ -708,7 +708,7 @@ it('renders dynamic general sessions stacked in one date column and preserves mi
     expect($rows[7][$dateColumn])->toBe("JUMAT\n25 DES")
         ->and($rows[8][$dateColumn])->toBe('')
         ->and(attendanceExportTimeLines($row[$dateColumn]))->toBe(['06:55', '12:02', '12:55', '-'])
-        ->and($row[count($row) - 4])->toBe(1)
+        ->and($row[count($row) - 5])->toBe(1)
         ->and($xml)->not->toContain('IN 1')
         ->and($xml)->not->toContain('OUT 1');
 
@@ -750,8 +750,8 @@ it('keeps satpam sessions stacked in one date column and preserves overnight che
         ->and($rows[8][$dateColumn])->toBe('')
         ->and(attendanceExportTimeLines($row[$dateColumn]))->toBe(['06:55', '12:02', '12:55', '-', '22:55', '07:02'])
         ->and(attendanceExportTimeLines($twoRow[$twoDateColumn]))->toBe(['06:50', '11:58', '12:50', '17:58'])
-        ->and($row[count($row) - 4])->toBe(3)
-        ->and($twoRow[count($twoRow) - 4])->toBe(2)
+        ->and($row[count($row) - 5])->toBe(3)
+        ->and($twoRow[count($twoRow) - 5])->toBe(2)
         ->and($xml)->not->toContain('IN 1')
         ->and($xml)->not->toContain('OUT 3')
         ->and($xml)->not->toContain('<mergeCell ref="D7:I7"/>');
@@ -808,7 +808,7 @@ it('exports mixed and virtual Satpam corrections from canonical session display 
     $aliRow = attendanceExportRowByName($rows, $ali->name);
     $otherRow = attendanceExportRowByName($rows, $other->name);
     $virtualRow = attendanceExportRowByName($rows, $virtual->name);
-    $totalsStart = count($aliRow) - 4;
+    $totalsStart = count($aliRow) - 5;
 
     expect(attendanceExportTimeLines($aliRow[attendanceExportDateColumn('2026-12-18')]))
         ->toBe(['06:00', '14:00', 'SAKIT'])
@@ -903,7 +903,7 @@ it('keeps B question mark and dash canonical and calculates H I S A totals witho
     $rows = attendanceExportWorkbook($path)[AttendanceRecapSpreadsheet::GENERAL_SHEET];
     $newerRow = attendanceExportRowByName($rows, $newer->name);
     $olderRow = attendanceExportRowByName($rows, $older->name);
-    $totalsStart = count($newerRow) - 4;
+    $totalsStart = count($newerRow) - 5;
 
     expect($newerRow[0])->toBe(1)
         ->and($olderRow[0])->toBe(2)
@@ -1052,4 +1052,34 @@ it('renders one export button that preserves the active filters without paginati
         ->and($query)->not->toHaveKey('generalPage')
         ->and($query)->not->toHaveKey('securityPage')
         ->and($query)->not->toHaveKey('page');
+});
+
+it('applies the late cell style and appends the T total in the exported workbook', function () {
+    $general = attendanceExportEmployee(['name' => 'Guru XLSX Telat']);
+    attendanceExportAttendance($general, '2026-12-10', '2026-12-10 07:01:00', '2026-12-10 16:00:00');
+
+    $satpam = attendanceExportEmployee(['name' => 'Satpam XLSX Telat']);
+    attendanceExportAssignGroup($satpam, attendanceExportSecurityGroup());
+    $lateShift = WorkShift::factory()->create([
+        'code' => 'XLSX-LATE',
+        'start_time' => '07:00:00',
+        'end_time' => '15:00:00',
+        'late_tolerance_minutes' => 15,
+    ]);
+    attendanceExportAttendance($satpam, '2026-12-10', '2026-12-10 07:16:00', '2026-12-10 15:00:00', $lateShift);
+
+    $response = attendanceExportResponse();
+    $path = attendanceExportPath($response);
+    $sheets = attendanceExportWorkbook($path);
+    $generalRow = attendanceExportRowByName($sheets[AttendanceRecapSpreadsheet::GENERAL_SHEET], $general->name);
+    $securityRow = attendanceExportRowByName($sheets[AttendanceRecapSpreadsheet::SECURITY_SHEET], $satpam->name);
+    $lateRef = attendanceExportCellRef('2026-12-10');
+
+    expect(attendanceExportCellFill($path, $lateRef))->toBe('FECDD3')
+        ->and(attendanceExportTimeLines($generalRow[attendanceExportDateColumn('2026-12-10')]))->toBe(['07:01', '16:00'])
+        ->and($generalRow[count($generalRow) - 1])->toBe(1)
+        ->and($securityRow[count($securityRow) - 1])->toBe(1)
+        ->and($sheets[AttendanceRecapSpreadsheet::GENERAL_SHEET][8][count($generalRow) - 1])->toBe('T');
+
+    attendanceExportDeleteResponse($response);
 });

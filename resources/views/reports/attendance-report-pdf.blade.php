@@ -9,7 +9,7 @@
         $unitLabel = $projection['all_units']
             ? 'Semua Unit'
             : trim((string) (($projection['filter_unit']['code'] ?? '') . ' - ' . ($projection['filter_unit']['name'] ?? '')), ' -');
-        $dateWidth = number_format(71 / $dateCount, 4, '.', '');
+        $dateWidth = number_format(68.5 / $dateCount, 4, '.', '');
         $formatTime = static function (?string $value): string {
             if ($value === null || $value === '') {
                 return '-';
@@ -65,10 +65,14 @@
         .cell-status { text-align: center; font-weight: bold; font-size: 5.8px; }
         .cell-total { text-align: center; font-weight: bold; font-size: 6px; }
         .time-line { display: block; white-space: nowrap; font-size: 5.4px; line-height: 1.25; }
+        .session-entry { display: block; padding: 1px 0; }
+        .late { background: #FECDD3; color: #9F1239; }
         .status-label { display: inline-block; padding: 1px 2px; font-size: 5.4px; font-weight: bold; line-height: 1.2; }
         .day { display: block; white-space: nowrap; font-size: 5.2px; }
         .date { display: block; white-space: nowrap; margin-top: 1px; font-size: 5.8px; color: #111827; }
         .empty-row td { padding: 10px 4px; text-align: center; font-size: 7px; color: #6b7280; }
+        .legend { margin-top: 3px; font-size: 6px; color: #374151; }
+        .legend-late { display: inline-block; width: 7px; height: 7px; margin-right: 2px; background: #FECDD3; vertical-align: middle; }
         tr.data-row { page-break-inside: avoid; }
     </style>
 </head>
@@ -113,6 +117,7 @@
                 <col class="col-total">
                 <col class="col-total">
                 <col class="col-total">
+                <col class="col-total">
             </colgroup>
             <thead>
                 <tr>
@@ -132,6 +137,7 @@
                     <th class="col-total">I</th>
                     <th class="col-total">S</th>
                     <th class="col-total">A</th>
+                    <th class="col-total">T</th>
                 </tr>
             </thead>
             <tbody>
@@ -160,20 +166,23 @@
                                  );
                          @endphp
                         @if($useSessionDisplay)
-                            <td class="cell-date" data-testid="pdf-cell-{{ $category['key'] }}-{{ $row['employee']['id'] ?? '' }}-{{ $date['date'] }}" data-indicator="{{ $indicator }}" style="{{ $statusStyle }}">
-                                @foreach($reportSessionEntries as $entry)
+                             <td class="cell-date" data-testid="pdf-cell-{{ $category['key'] }}-{{ $row['employee']['id'] ?? '' }}-{{ $date['date'] }}" data-indicator="{{ $indicator }}">
+                                 @foreach($reportSessionEntries as $entry)
                                     @php
                                         $entryIndicator = $entry['indicator'] ?? null;
                                         $entryHasActualAttendance = ($entry['has_actual_attendance'] ?? false) === true;
-                                        $entryStyle = is_string($entryIndicator) ? ($statusStyles[$entryIndicator] ?? '') : '';
-                                    @endphp
-                                    @foreach(($entry['display_lines'] ?? []) as $displayLine)
-                                        @if(in_array($entryIndicator, ['I', 'S', 'A'], true) || ($entryIndicator === 'H' && ! $entryHasActualAttendance))
-                                            <span class="time-line status-label" style="{{ $entryStyle }}">{{ $displayLine }}</span>
-                                        @else
-                                            <span class="time-line">{{ $displayLine }}</span>
-                                        @endif
-                                    @endforeach
+                                         $entryStyle = is_string($entryIndicator) ? ($statusStyles[$entryIndicator] ?? '') : '';
+                                         $entryIsLate = ($entry['is_late'] ?? false) === true;
+                                     @endphp
+                                     <span class="session-entry{{ $entryIsLate ? ' late' : '' }}" data-is-late="{{ $entryIsLate ? 'true' : 'false' }}">
+                                         @foreach(($entry['display_lines'] ?? []) as $displayLine)
+                                             @if(in_array($entryIndicator, ['I', 'S', 'A'], true) || ($entryIndicator === 'H' && ! $entryHasActualAttendance))
+                                                 <span class="time-line status-label" style="{{ $entryStyle }}">{{ $displayLine }}</span>
+                                             @else
+                                                 <span class="time-line">{{ $displayLine }}</span>
+                                             @endif
+                                         @endforeach
+                                     </span>
                                 @endforeach
                             </td>
                         @elseif(in_array($indicator, ['I', 'S', 'A', 'B', '?', '—'], true) || ($indicator === 'H' && ! $hasActualTime))
@@ -190,7 +199,7 @@
                                 <span class="status-label">{{ $label }}</span>
                             </td>
                         @else
-                            <td class="cell-date" data-testid="pdf-cell-{{ $category['key'] }}-{{ $row['employee']['id'] ?? '' }}-{{ $date['date'] }}" data-indicator="{{ $indicator }}" style="{{ $statusStyle }}">
+                            <td class="cell-date" data-testid="pdf-cell-{{ $category['key'] }}-{{ $row['employee']['id'] ?? '' }}-{{ $date['date'] }}" data-indicator="{{ $indicator }}" style="{{ ($cell['is_late'] ?? false) ? 'background:#FECDD3;color:#9F1239;' : $statusStyle }}">
                                 @foreach($sessions as $session)
                                     @php($sessionData = is_array($session) ? $session : [])
                                     <span class="time-line">{{ $formatTime($sessionData['check_in_at'] ?? null) }}</span>
@@ -203,14 +212,16 @@
                     <td class="cell-total" data-testid="pdf-total-i-{{ $category['key'] }}-{{ $row['employee']['id'] ?? '' }}" style="background:#eff6ff;color:#1e3a8a;">{{ (int) ($row['report_total_izin'] ?? 0) }}</td>
                     <td class="cell-total" data-testid="pdf-total-s-{{ $category['key'] }}-{{ $row['employee']['id'] ?? '' }}" style="background:#fffbeb;color:#78350f;">{{ (int) ($row['report_total_sakit'] ?? 0) }}</td>
                     <td class="cell-total" data-testid="pdf-total-a-{{ $category['key'] }}-{{ $row['employee']['id'] ?? '' }}" style="background:#fff1f2;color:#881337;">{{ (int) ($row['report_total_alfa'] ?? 0) }}</td>
+                    <td class="cell-total" data-testid="pdf-total-t-{{ $category['key'] }}-{{ $row['employee']['id'] ?? '' }}" style="background:#FECDD3;color:#9F1239;">{{ (int) ($row['report_total_late'] ?? 0) }}</td>
                 </tr>
             @empty
                 <tr class="empty-row">
-                    <td colspan="{{ 7 + count($dates) }}">Tidak ada pegawai yang sesuai dengan filter.</td>
+                    <td colspan="{{ 8 + count($dates) }}">Tidak ada pegawai yang sesuai dengan filter.</td>
                 </tr>
             @endforelse
             </tbody>
         </table>
+        <div class="legend"><span class="legend-late"></span>Merah: Hadir terlambat &nbsp;&nbsp; <strong>T:</strong> Total Telat</div>
     </section>
 @endforeach
 </body>

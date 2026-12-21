@@ -236,7 +236,7 @@ class AttendanceRecapSpreadsheet
     ): void {
         $writer->setCurrentSheet($sheet);
         $dates = $projection['period']['dates'];
-        $columnCount = 3 + count($dates) + 4;
+        $columnCount = 3 + count($dates) + 5;
 
         if ($columnCount > self::MAX_COLUMNS) {
             throw new RuntimeException('Jumlah kolom laporan absensi melebihi batas XLSX.');
@@ -295,7 +295,7 @@ class AttendanceRecapSpreadsheet
         $writer->addRow($this->fullWidthRow('Kategori: '.$categoryLabel, $columnCount, $styles['metadata']));
         $writer->addRow($this->fullWidthRow('Periode: '.$projection['period']['label'], $columnCount, $styles['metadata']));
         $writer->addRow($this->fullWidthRow('Unit: '.trim($unitLabel, ' -'), $columnCount, $styles['metadata']));
-        $writer->addRow($this->fullWidthRow('', $columnCount, $styles['metadata']));
+        $writer->addRow($this->fullWidthRow('Merah: Hadir terlambat | T: Total Telat', $columnCount, $styles['metadata']));
 
         $groupCells = [
             new StringCell('NO', $styles['header']),
@@ -319,15 +319,15 @@ class AttendanceRecapSpreadsheet
             $column++;
         }
 
-        array_push($groupCells, ...$this->stringCells('TOTAL', 4, $styles['header']));
-        foreach (['H', 'I', 'S', 'A'] as $indicator) {
+        array_push($groupCells, ...$this->stringCells('TOTAL', 5, $styles['header']));
+        foreach (['H', 'I', 'S', 'A', 'T'] as $indicator) {
             $detailCells[] = new StringCell($indicator, $styles['header']);
         }
 
         foreach (range(0, 2) as $identityColumn) {
             $options->mergeCells($identityColumn, self::HEADER_ROW, $identityColumn, self::HEADER_ROW + 1, $sheet->getIndex());
         }
-        $options->mergeCells($column, self::HEADER_ROW, $column + 3, self::HEADER_ROW, $sheet->getIndex());
+        $options->mergeCells($column, self::HEADER_ROW, $column + 4, self::HEADER_ROW, $sheet->getIndex());
         $writer->addRow(new Row($groupCells, 28));
         $writer->addRow(new Row($detailCells, 18));
     }
@@ -418,9 +418,10 @@ class AttendanceRecapSpreadsheet
             $useSessionDisplay = ($row['is_satpam'] ?? false) === true
                 && ! (($cell['is_administrative'] ?? false) === true && in_array($indicator, ['I', 'S', 'A'], true))
                 && $reportDisplayLines !== [];
+            $isLate = is_array($cell) && ($cell['is_late'] ?? false) === true;
 
             if ($useSessionDisplay) {
-                $cells[] = new StringCell(implode("\n", $reportDisplayLines), $styles['time']);
+                $cells[] = new StringCell(implode("\n", $reportDisplayLines), $isLate ? $styles['late'] : $styles['time']);
                 $maxLines = max($maxLines, count($reportDisplayLines));
             } elseif (isset(['I' => true, 'S' => true, 'A' => true][$indicator])) {
                 $label = ['I' => 'IZIN', 'S' => 'SAKIT', 'A' => 'ALFA'][$indicator];
@@ -435,7 +436,7 @@ class AttendanceRecapSpreadsheet
                     $lines[] = $this->time($sessionData['check_out_at'] ?? null);
                 }
 
-                $cells[] = new StringCell(implode("\n", $lines), $styles['time']);
+                $cells[] = new StringCell(implode("\n", $lines), $isLate ? $styles['late'] : $styles['time']);
                 $maxLines = max($maxLines, count($lines));
             } else {
                 $label = $indicator === 'H' ? 'HADIR' : $indicator;
@@ -445,7 +446,7 @@ class AttendanceRecapSpreadsheet
             }
         }
 
-        foreach (['report_total_hadir', 'report_total_izin', 'report_total_sakit', 'report_total_alfa'] as $totalKey) {
+        foreach (['report_total_hadir', 'report_total_izin', 'report_total_sakit', 'report_total_alfa', 'report_total_late'] as $totalKey) {
             $cells[] = new NumericCell((int) ($row[$totalKey] ?? 0), $styles['total']);
         }
 
@@ -498,6 +499,7 @@ class AttendanceRecapSpreadsheet
             'center' => new Style(cellAlignment: CellAlignment::CENTER, cellVerticalAlignment: CellVerticalAlignment::CENTER, shouldWrapText: false, border: $border),
             'name' => new Style(cellAlignment: CellAlignment::LEFT, cellVerticalAlignment: CellVerticalAlignment::CENTER, shouldWrapText: true, border: $border),
             'time' => new Style(cellAlignment: CellAlignment::CENTER, cellVerticalAlignment: CellVerticalAlignment::CENTER, shouldWrapText: true, border: $border),
+            'late' => new Style(fontColor: '9F1239', cellAlignment: CellAlignment::CENTER, cellVerticalAlignment: CellVerticalAlignment::CENTER, shouldWrapText: true, border: $border, backgroundColor: 'FECDD3'),
             'total' => new Style(fontBold: true, cellAlignment: CellAlignment::CENTER, cellVerticalAlignment: CellVerticalAlignment::CENTER, shouldWrapText: false, border: $border, backgroundColor: 'F8FAFC'),
             'H' => new Style(fontBold: true, fontColor: '065F46', cellAlignment: CellAlignment::CENTER, cellVerticalAlignment: CellVerticalAlignment::CENTER, shouldWrapText: true, border: $border, backgroundColor: 'D1FAE5'),
             'I' => new Style(fontBold: true, fontColor: '1E3A8A', cellAlignment: CellAlignment::CENTER, cellVerticalAlignment: CellVerticalAlignment::CENTER, shouldWrapText: true, border: $border, backgroundColor: 'DBEAFE'),

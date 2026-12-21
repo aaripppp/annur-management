@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\EmployeeGender;
 use App\Enums\PayrollCalculationMethod;
 use App\Enums\PayrollComponentType;
 use App\Enums\SchoolLevel;
@@ -8,7 +9,9 @@ use App\Livewire\PayrollEmployeeConfiguration;
 use App\Models\Employee;
 use App\Models\EmployeeBankAccount;
 use App\Models\EmployeePayrollComponent;
+use App\Models\EmployeeUnit;
 use App\Models\PayrollComponent;
+use App\Models\SchoolUnit;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Livewire;
@@ -123,6 +126,76 @@ it('sorts active employees first and newest first within each status group', fun
         ]);
 });
 
+it('calculates payroll employee statistics with primary unit and employee status filters', function () {
+    $selectedUnit = SchoolUnit::factory()->create();
+    $otherUnit = SchoolUnit::factory()->create();
+    $maleEmployee = Employee::factory()->create([
+        'employee_number' => 'PAYSTAT-M',
+        'gender' => EmployeeGender::Male,
+        'is_active' => true,
+    ]);
+    $femaleEmployee = Employee::factory()->create([
+        'employee_number' => 'PAYSTAT-F',
+        'gender' => EmployeeGender::Female,
+        'is_active' => true,
+    ]);
+    $employeeWithoutGender = Employee::factory()->create([
+        'employee_number' => 'PAYSTAT-N',
+        'gender' => null,
+        'is_active' => false,
+    ]);
+    $secondaryOnlyEmployee = Employee::factory()->create([
+        'employee_number' => 'PAYSTAT-S',
+        'gender' => EmployeeGender::Male,
+        'is_active' => true,
+    ]);
+
+    foreach ([$maleEmployee, $femaleEmployee, $employeeWithoutGender] as $employee) {
+        EmployeeUnit::factory()->create([
+            'employee_id' => $employee->id,
+            'school_unit_id' => $selectedUnit->id,
+            'effective_from' => '2026-01-01',
+            'is_primary' => true,
+        ]);
+    }
+
+    EmployeeUnit::factory()->create([
+        'employee_id' => $maleEmployee->id,
+        'school_unit_id' => $otherUnit->id,
+        'effective_from' => '2026-01-01',
+        'is_primary' => false,
+    ]);
+    EmployeeUnit::factory()->create([
+        'employee_id' => $secondaryOnlyEmployee->id,
+        'school_unit_id' => $selectedUnit->id,
+        'effective_from' => '2026-01-01',
+        'is_primary' => false,
+    ]);
+
+    $component = Livewire::actingAs(payroll05User())
+        ->test(PayrollEmployeeConfiguration::class)
+        ->set('search', 'PAYSTAT-')
+        ->set('unitFilter', (string) $selectedUnit->id);
+
+    expect($component->viewData('employeeStatistics'))->toBe([
+        'total' => 3,
+        'male' => 1,
+        'female' => 1,
+        'active' => 2,
+        'inactive' => 1,
+    ]);
+
+    $component->set('statusFilter', 'active');
+
+    expect($component->viewData('employeeStatistics'))->toBe([
+        'total' => 2,
+        'male' => 1,
+        'female' => 1,
+        'active' => 2,
+        'inactive' => 0,
+    ]);
+});
+
 it('applies employee status sorting before pagination while keeping filters and numbering', function () {
     foreach (range(1, 10) as $index) {
         Employee::factory()->create([
@@ -216,7 +289,7 @@ it('persists explicit zero and removes a configuration only when its field is ex
         ->test(PayrollEmployeeConfiguration::class)
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$component->id.'.fixed_amount', '0')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     $configuration = EmployeePayrollComponent::query()
@@ -227,7 +300,7 @@ it('persists explicit zero and removes a configuration only when its field is ex
     expect((string) $configuration->fixed_amount)->toBe('0.00');
 
     $test->set('payrollInputs.'.$component->id.'.fixed_amount', '')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect(EmployeePayrollComponent::query()->where('employee_id', $employee->id)->exists())->toBeFalse();
@@ -244,7 +317,7 @@ it('saves, updates, zeros and clears a manual monthly deduction amount', functio
         ->test(PayrollEmployeeConfiguration::class)
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$component->id.'.fixed_amount', '0')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect((string) EmployeePayrollComponent::query()
@@ -253,7 +326,7 @@ it('saves, updates, zeros and clears a manual monthly deduction amount', functio
         ->value('fixed_amount'))->toBe('0.00');
 
     $test->set('payrollInputs.'.$component->id.'.fixed_amount', '125000')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect((string) EmployeePayrollComponent::query()
@@ -263,7 +336,7 @@ it('saves, updates, zeros and clears a manual monthly deduction amount', functio
         ->and($test->get('payrollInputs.'.$component->id.'.fixed_amount'))->toBe('125000.00');
 
     $test->set('payrollInputs.'.$component->id.'.fixed_amount', '-500')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasErrors(['payrollInputs.'.$component->id.'.fixed_amount']);
 
     expect((string) EmployeePayrollComponent::query()
@@ -273,7 +346,7 @@ it('saves, updates, zeros and clears a manual monthly deduction amount', functio
 
     $test->call('reloadPayrollPanel')
         ->set('payrollInputs.'.$component->id.'.fixed_amount', '')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect(EmployeePayrollComponent::query()
@@ -294,7 +367,7 @@ it('keeps integer and decimal money values exact through save and reload', funct
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$fixed->id.'.fixed_amount', '2500000')
         ->set('payrollInputs.'.$manual->id.'.fixed_amount', '1500.50')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect((string) EmployeePayrollComponent::query()
@@ -330,7 +403,7 @@ it('keeps a configuration untouched when its field is not sent', function () {
         ->test(PayrollEmployeeConfiguration::class)
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$component->id, [])
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect((string) EmployeePayrollComponent::query()
@@ -349,14 +422,14 @@ it('keeps each employee payroll tariff independent', function () {
         ->test(PayrollEmployeeConfiguration::class)
         ->call('openPanel', $first->id)
         ->set('payrollInputs.'.$component->id.'.rate', '15000')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     Livewire::actingAs($actor)
         ->test(PayrollEmployeeConfiguration::class)
         ->call('openPanel', $second->id)
         ->set('payrollInputs.'.$component->id.'.rate', '22500')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect((string) EmployeePayrollComponent::query()
@@ -386,7 +459,7 @@ it('saves mixed earning and deduction components regardless of display ordering'
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$deduction->id.'.fixed_amount', '50000')
         ->set('payrollInputs.'.$earning->id.'.rate', '10000')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect(EmployeePayrollComponent::query()->where('employee_id', $employee->id)->count())->toBe(2);
@@ -406,7 +479,7 @@ it('treats clearing the driving tariff as a safe configuration reset', function 
         ->test(PayrollEmployeeConfiguration::class)
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$component->id.'.rate', '')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect(EmployeePayrollComponent::query()->where('employee_id', $employee->id)->exists())->toBeFalse();
@@ -420,7 +493,7 @@ it('stores a manual quantity component using only its tariff', function () {
         ->test(PayrollEmployeeConfiguration::class)
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$component->id.'.rate', '7000')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     $configuration = EmployeePayrollComponent::query()
@@ -488,7 +561,7 @@ it('rejects saving when the master component signature changed while the form wa
 
     $component->update(['calculation_method' => PayrollCalculationMethod::ManualMonthlyAmount]);
 
-    $test->call('savePayroll')
+    $test->call('save')
         ->assertHasErrors(['payroll'])
         ->assertSee('Muat Ulang');
 
@@ -514,7 +587,7 @@ it('rejects a stale configuration row update from another actor', function () {
     $configuration->forceFill(['fixed_amount' => 900_000, 'updated_at' => now()->addMinute()])->save();
     $configuration->timestamps = true;
 
-    $test->call('savePayroll')
+    $test->call('save')
         ->assertHasErrors(['payroll'])
         ->assertSee('Muat ulang');
 
@@ -531,7 +604,7 @@ it('rolls back an earlier payroll configuration when a later component fails val
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$valid->id.'.fixed_amount', '100000')
         ->set('payrollInputs.'.$invalid->id.'.fixed_amount', '1.000.000')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasErrors(['payrollInputs.'.$invalid->id.'.fixed_amount']);
 
     expect(EmployeePayrollComponent::query()->where('employee_id', $employee->id)->count())->toBe(0);
@@ -549,7 +622,7 @@ it('stores a bank account with a leading zero exactly once and keeps it independ
         ->set('bankAccountNumber', '00123456789')
         ->set('bankAccountHolderName', 'Pegawai Rekening')
         ->set('bankIsActive', true)
-        ->call('saveBank')
+        ->call('save')
         ->assertHasNoErrors();
 
     $account = EmployeeBankAccount::query()->where('employee_id', $employee->id)->firstOrFail();
@@ -560,7 +633,7 @@ it('stores a bank account with a leading zero exactly once and keeps it independ
         ->and(EmployeeBankAccount::query()->where('employee_id', $employee->id)->count())->toBe(1);
 
     $test->set('payrollInputs.'.$component->id.'.fixed_amount', '250000')
-        ->call('savePayroll')
+        ->call('save')
         ->assertHasNoErrors();
 
     expect($account->refresh())
@@ -608,4 +681,62 @@ it('does not load the payroll panel into employee management for roles without p
         ->assertForbidden();
 
     expect(EmployeePayrollComponent::query()->where('payroll_component_id', $component->id)->exists())->toBeFalse();
+});
+
+it('saves payroll and bank together in one click with a single toast', function () {
+    $employee = Employee::factory()->create();
+    $component = payroll05Component(PayrollCalculationMethod::FixedMonthly);
+
+    $test = Livewire::actingAs(payroll05User())
+        ->test(PayrollEmployeeConfiguration::class)
+        ->call('openPanel', $employee->id)
+        ->set('payrollInputs.'.$component->id.'.fixed_amount', '1500000')
+        ->set('bankName', 'Bank Syariah Indonesia')
+        ->set('bankAccountNumber', '00123456789')
+        ->set('bankAccountHolderName', 'Pegawai Rekening')
+        ->set('bankIsActive', true)
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertDispatched('annur-toast');
+
+    expect((string) EmployeePayrollComponent::query()
+        ->where('employee_id', $employee->id)
+        ->where('payroll_component_id', $component->id)
+        ->value('fixed_amount'))->toBe('1500000.00')
+        ->and(EmployeeBankAccount::query()->where('employee_id', $employee->id)->count())->toBe(1);
+});
+
+it('rolls back payroll changes when bank validation fails', function () {
+    $employee = Employee::factory()->create();
+    $component = payroll05Component(PayrollCalculationMethod::FixedMonthly);
+
+    Livewire::actingAs(payroll05User())
+        ->test(PayrollEmployeeConfiguration::class)
+        ->call('openPanel', $employee->id)
+        ->set('payrollInputs.'.$component->id.'.fixed_amount', '1500000')
+        ->set('bankAccountNumber', '00123456789')
+        ->call('save')
+        ->assertHasErrors(['bankName']);
+
+    expect(EmployeePayrollComponent::query()->where('employee_id', $employee->id)->exists())->toBeFalse()
+        ->and(EmployeeBankAccount::query()->where('employee_id', $employee->id)->exists())->toBeFalse();
+});
+
+it('renders a single save action inside a sticky footer', function () {
+    $employee = Employee::factory()->create();
+    payroll05Component(PayrollCalculationMethod::FixedMonthly);
+
+    $html = Livewire::actingAs(payroll05User())
+        ->test(PayrollEmployeeConfiguration::class)
+        ->call('openPanel', $employee->id)
+        ->html();
+
+    expect($html)
+        ->toContain('data-testid="save-payroll-employee"')
+        ->toContain('wire:submit="save"')
+        ->toContain('>Batal</button>')
+        ->not->toContain('Simpan Payroll')
+        ->not->toContain('Simpan Bank')
+        ->not->toContain('wire:submit="savePayroll"')
+        ->not->toContain('wire:submit="saveBank"');
 });

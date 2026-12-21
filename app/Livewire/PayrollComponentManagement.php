@@ -6,6 +6,8 @@ use App\Enums\PayrollCalculationMethod;
 use App\Enums\PayrollComponentType;
 use App\Models\EmployeePayrollComponent;
 use App\Models\PayrollComponent;
+use App\Models\User;
+use App\Services\PayrollComponentOrderService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
@@ -64,7 +66,19 @@ class PayrollComponentManagement extends Component
 
     public bool $isActive = true;
 
-    public int|string $sortOrder = 0;
+    #[Locked]
+    public bool $isOrderModalOpen = false;
+
+    /** @var list<array{id:int,code:string,name:string,is_active:bool}> */
+    #[Locked]
+    public array $earningOrderComponents = [];
+
+    /** @var list<array{id:int,code:string,name:string,is_active:bool}> */
+    #[Locked]
+    public array $deductionOrderComponents = [];
+
+    #[Locked]
+    public string $componentOrderVersion = '';
 
     public function mount(): void
     {
@@ -120,7 +134,6 @@ class PayrollComponentManagement extends Component
         $this->calculationMethod = $component->calculation_method->value;
         $this->tuCanInputQuantity = $component->tu_can_input_quantity;
         $this->isActive = $component->is_active;
-        $this->sortOrder = $component->sort_order;
         $this->isFormOpen = true;
         $this->resetValidation();
     }
@@ -131,7 +144,7 @@ class PayrollComponentManagement extends Component
         $this->resetForm();
     }
 
-    public function save(): void
+    public function save(PayrollComponentOrderService $orderService): void
     {
         $this->authorize('manage-payroll');
 
@@ -147,7 +160,6 @@ class PayrollComponentManagement extends Component
             'calculationMethod' => ['required', Rule::enum(PayrollCalculationMethod::class)],
             'tuCanInputQuantity' => ['boolean'],
             'isActive' => ['boolean'],
-            'sortOrder' => ['required', 'integer', 'min:0', 'max:65535'],
         ], [
             'name.required' => 'Nama komponen wajib diisi.',
             'name.max' => 'Nama komponen maksimal 150 karakter.',
@@ -155,10 +167,6 @@ class PayrollComponentManagement extends Component
             'type.enum' => 'Jenis komponen tidak valid.',
             'calculationMethod.required' => 'Metode perhitungan wajib dipilih.',
             'calculationMethod.enum' => 'Metode perhitungan tidak valid.',
-            'sortOrder.required' => 'Urutan komponen wajib diisi.',
-            'sortOrder.integer' => 'Urutan komponen harus berupa bilangan bulat.',
-            'sortOrder.min' => 'Urutan komponen minimal 0.',
-            'sortOrder.max' => 'Urutan komponen maksimal 65535.',
         ]);
 
         $calculationMethod = PayrollCalculationMethod::from($validated['calculationMethod']);
@@ -170,10 +178,17 @@ class PayrollComponentManagement extends Component
                 ]);
             }
 
-            $this->createComponent($validated);
+            $component = $this->createComponent($validated);
+            $orderService->moveComponentToEndOfType($this->actor(), $component->id);
             $message = 'Komponen gaji berhasil ditambahkan.';
         } else {
-            $this->updateComponent($component, $validated);
+            $typeChanged = $component->type->value !== $validated['type'];
+            $this->updateComponent($component, $validated, $typeChanged);
+
+            if ($typeChanged) {
+                $orderService->moveComponentToEndOfType($this->actor(), $component->id);
+            }
+
             $message = 'Komponen gaji berhasil diperbarui.';
         }
 
@@ -206,7 +221,7 @@ class PayrollComponentManagement extends Component
         $this->resetValidation(['deletion']);
     }
 
-    public function deleteComponent(): void
+    public function deleteComponent(PayrollComponentOrderService $orderService): void
     {
         $this->authorize('manage-payroll');
 
@@ -277,8 +292,52 @@ class PayrollComponentManagement extends Component
         }
 
         $this->closeDeleteConfirmation();
+        $orderService->normalize($this->actor());
         $this->adjustPageAfterDeletion();
         $this->dispatch('annur-toast', message: 'Komponen gaji berhasil dihapus.', type: 'success');
+    }
+
+    public function openOrderModal(PayrollComponentOrderService $service): void
+    {
+        $state = $service->modalState($this->actor());
+        $this->earningOrderComponents = $state['earnings'];
+        $this->deductionOrderComponents = $state['deductions'];
+        $this->componentOrderVersion = $state['version'];
+        $this->isOrderModalOpen = true;
+        $this->resetErrorBag('component_order');
+    }
+
+    public function closeOrderModal(): void
+    {
+        $this->authorize('manage-payroll');
+        $this->resetOrderModal();
+    }
+
+    /**
+     * @param  list<int|string>  $earningIds
+     * @param  list<int|string>  $deductionIds
+     */
+    public function saveOrder(
+        array $earningIds,
+        array $deductionIds,
+        PayrollComponentOrderService $service,
+    ): void {
+        $this->authorize('manage-payroll');
+
+        if (! $this->isOrderModalOpen || $this->componentOrderVersion === '') {
+            throw ValidationException::withMessages([
+                'component_order' => 'Modal urutan tidak tersedia. Buka ulang modal lalu coba lagi.',
+            ]);
+        }
+
+        $service->reorder(
+            $this->actor(),
+            $earningIds,
+            $deductionIds,
+            $this->componentOrderVersion,
+        );
+        $this->resetOrderModal();
+        $this->dispatch('annur-toast', message: 'Urutan komponen gaji berhasil disimpan.', type: 'success');
     }
 
     public function calculationMethodUsesQuantity(): bool
@@ -304,9 +363,8 @@ class PayrollComponentManagement extends Component
             )
             ->when($this->statusFilter === 'active', fn (Builder $query): Builder => $query->where('is_active', true))
             ->when($this->statusFilter === 'inactive', fn (Builder $query): Builder => $query->where('is_active', false))
-            ->orderByDesc('is_active')
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
+            ->orderBy('sort_order')
+            ->orderBy('id')
             ->paginate(10);
 
         return view('livewire.payroll-component-management', [
@@ -317,27 +375,26 @@ class PayrollComponentManagement extends Component
     }
 
     /**
-     * @param  array{name:string,type:string,calculationMethod:string,tuCanInputQuantity:mixed,isActive:mixed,sortOrder:mixed}  $validated
+     * @param  array{name:string,type:string,calculationMethod:string,tuCanInputQuantity:mixed,isActive:mixed}  $validated
      */
-    private function createComponent(array $validated): void
+    private function createComponent(array $validated): PayrollComponent
     {
         $attempts = 5;
 
         for ($attempt = 1; $attempt <= $attempts; $attempt++) {
             try {
-                DB::transaction(function () use ($validated): void {
-                    PayrollComponent::query()->create([
+                return DB::transaction(function () use ($validated): PayrollComponent {
+                    return PayrollComponent::query()->create([
                         'code' => $this->generateCode($validated['name']),
                         'name' => $validated['name'],
                         'type' => $validated['type'],
                         'calculation_method' => $validated['calculationMethod'],
                         'tu_can_input_quantity' => (bool) $validated['tuCanInputQuantity'],
-                        'sort_order' => (int) $validated['sortOrder'],
+                        'sort_order' => 65535,
                         'is_active' => (bool) $validated['isActive'],
                     ]);
                 }, attempts: 3);
 
-                return;
             } catch (QueryException $exception) {
                 if (! $this->isUniqueCodeCollision($exception) || $attempt === $attempts) {
                     throw $exception;
@@ -347,11 +404,11 @@ class PayrollComponentManagement extends Component
     }
 
     /**
-     * @param  array{name:string,type:string,calculationMethod:string,tuCanInputQuantity:mixed,isActive:mixed,sortOrder:mixed}  $validated
+     * @param  array{name:string,type:string,calculationMethod:string,tuCanInputQuantity:mixed,isActive:mixed}  $validated
      */
-    private function updateComponent(PayrollComponent $component, array $validated): void
+    private function updateComponent(PayrollComponent $component, array $validated, bool $typeChanged): void
     {
-        DB::transaction(function () use ($component, $validated): void {
+        DB::transaction(function () use ($component, $validated, $typeChanged): void {
             $lockedComponent = PayrollComponent::query()->lockForUpdate()->findOrFail($component->id);
             $calculationMethod = PayrollCalculationMethod::from($validated['calculationMethod']);
             $tuCanInputQuantity = (bool) $validated['tuCanInputQuantity'];
@@ -383,7 +440,7 @@ class PayrollComponentManagement extends Component
                 'type' => $validated['type'],
                 'calculation_method' => $calculationMethod->value,
                 'tu_can_input_quantity' => $tuCanInputQuantity,
-                'sort_order' => (int) $validated['sortOrder'],
+                'sort_order' => $typeChanged ? 65535 : $lockedComponent->sort_order,
                 'is_active' => (bool) $validated['isActive'],
             ]);
         }, attempts: 3);
@@ -504,8 +561,24 @@ class PayrollComponentManagement extends Component
             'calculationMethod',
             'tuCanInputQuantity',
             'isActive',
-            'sortOrder',
         ]);
         $this->resetValidation();
+    }
+
+    private function resetOrderModal(): void
+    {
+        $this->isOrderModalOpen = false;
+        $this->earningOrderComponents = [];
+        $this->deductionOrderComponents = [];
+        $this->componentOrderVersion = '';
+        $this->resetErrorBag('component_order');
+    }
+
+    private function actor(): User
+    {
+        $actor = auth()->user();
+        abort_unless($actor instanceof User, 403);
+
+        return $actor;
     }
 }

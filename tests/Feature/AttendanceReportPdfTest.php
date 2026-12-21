@@ -292,7 +292,7 @@ from pypdf.generic import ContentStream
 
 reader = PdfReader(sys.argv[1])
 date_count = int(sys.argv[2])
-expected_columns = date_count + 7
+expected_columns = date_count + 8
 pages = []
 
 for page in reader.pages:
@@ -555,7 +555,7 @@ it('renders identical visual date widths without right overflow for thirty and t
     $meta = attendancePdfMeta($path);
     $geometry = attendancePdfGeometry($path, $dateCount);
     $html = attendancePdfHtml(attendancePdfUser(), ['period' => $period]);
-    $expectedDateWidth = number_format(71 / $dateCount, 4, '.', '');
+    $expectedDateWidth = number_format(68.5 / $dateCount, 4, '.', '');
 
     expect($meta['pages'])->toBe(2)
         ->and(abs($meta['width'] - 935.43))->toBeLessThanOrEqual(0.01)
@@ -1188,4 +1188,42 @@ it('does not write to the database and never exposes selfies, coordinates, token
         ->and($html)->not->toContain('<script>alert("x")</script>');
 
     @unlink($path);
+});
+
+it('renders late indicators with per-session Satpam highlighting and the T total from the shared projection', function () {
+    $general = attendancePdfEmployee(['name' => 'Guru PDF Telat']);
+    attendancePdfAttendance($general, '2026-12-10', '2026-12-10 07:01:00', '2026-12-10 16:00:00');
+
+    $satpam = attendancePdfEmployee(['name' => 'Satpam PDF Telat']);
+    attendancePdfAssignGroup($satpam, attendancePdfSecurityGroup());
+    $onTimeShift = WorkShift::factory()->create([
+        'code' => 'PDF-ONTIME',
+        'start_time' => '06:00:00',
+        'end_time' => '14:00:00',
+        'late_tolerance_minutes' => 15,
+    ]);
+    $lateShift = WorkShift::factory()->create([
+        'code' => 'PDF-LATE',
+        'start_time' => '16:00:00',
+        'end_time' => '22:00:00',
+        'late_tolerance_minutes' => 15,
+    ]);
+    attendancePdfAttendance($satpam, '2026-12-10', '2026-12-10 06:15:00', '2026-12-10 14:00:00', $onTimeShift);
+    attendancePdfAttendance($satpam, '2026-12-10', '2026-12-10 16:16:00', '2026-12-10 22:00:00', $lateShift);
+
+    $html = attendancePdfHtml(attendancePdfUser());
+    $generalCategory = AttendanceRecapService::EXPORT_CATEGORY_GENERAL;
+    $security = AttendanceRecapService::EXPORT_CATEGORY_SECURITY;
+    $generalCell = attendancePdfElement($html, "pdf-cell-{$generalCategory}-{$general->id}-2026-12-10");
+    $satpamCell = attendancePdfElement($html, "pdf-cell-{$security}-{$satpam->id}-2026-12-10");
+
+    expect($generalCell)->toContain('background:#FECDD3', 'color:#9F1239')
+        ->and(attendancePdfCellTimes($html, "pdf-cell-{$generalCategory}-{$general->id}-2026-12-10"))->toBe(['07:01', '16:00'])
+        ->and(attendancePdfElement($html, "pdf-total-t-{$generalCategory}-{$general->id}"))->toContain('>1</td>', 'background:#FECDD3')
+        ->and($satpamCell)->toContain('session-entry late')
+        ->and(substr_count($satpamCell, 'data-is-late="true"'))->toBe(1)
+        ->and(substr_count($satpamCell, 'data-is-late="false"'))->toBe(1)
+        ->and(attendancePdfElement($html, "pdf-total-t-{$security}-{$satpam->id}"))->toContain('>1</td>')
+        ->and(substr_count($html, 'Merah: Hadir terlambat'))->toBe(2)
+        ->and(substr_count($html, 'T:</strong> Total Telat'))->toBe(2);
 });
