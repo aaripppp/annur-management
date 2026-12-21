@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('attendance_group_date_rules', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('attendance_group_id')->constrained('attendance_groups', 'id', 'agdr_group_fk')->cascadeOnUpdate()->restrictOnDelete();
+            $table->foreignId('attendance_group_id')->constrained('attendance_groups', 'id', 'agdr_group_fk')->restrictOnUpdate()->restrictOnDelete();
             $table->date('work_date');
             $table->string('rule_type', 20);
             $table->foreignId('work_shift_id')->nullable()->constrained('work_shifts', 'id', 'agdr_shift_fk')->cascadeOnUpdate()->restrictOnDelete();

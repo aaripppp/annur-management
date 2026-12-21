@@ -16,7 +16,7 @@ return new class extends Migration
             $table->foreignId('school_unit_id')
                 ->nullable()
                 ->constrained('school_units')
-                ->cascadeOnUpdate()
+                ->restrictOnUpdate()
                 ->restrictOnDelete();
             $table->string('code', 30);
             $table->string('name');

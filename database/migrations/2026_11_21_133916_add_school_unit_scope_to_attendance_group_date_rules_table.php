@@ -18,7 +18,7 @@ return new class extends Migration
                 $table->foreignId('school_unit_id')
                     ->nullable()
                     ->constrained('school_units', 'id', 'agdr_unit_fk')
-                    ->cascadeOnUpdate()
+                    ->restrictOnUpdate()
                     ->restrictOnDelete();
 
                 $table->unsignedBigInteger('unit_scope_school_unit_id')
