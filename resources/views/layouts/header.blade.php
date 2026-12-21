@@ -1,6 +1,19 @@
 <!-- TopNavBar -->
 @php
     $pageTitle = match(true) {
+        request()->routeIs('employee.home') => 'Beranda Pegawai',
+        request()->routeIs('employees.*') => 'Data Pegawai',
+        request()->routeIs('school-units.*') => 'Unit Sekolah',
+        request()->routeIs('attendance-locations.*') => 'Lokasi Absensi',
+        request()->routeIs('attendance-recap.*') => 'Rekap Absensi',
+        request()->routeIs('employee-schedules.*') => 'Jadwal Kerja',
+        request()->routeIs('attendance-group-work-schedules.*') => 'Pengaturan Jam Kerja',
+        request()->routeIs('attendance-group-calendar.*') => 'Kalender Bersama',
+        request()->routeIs('work-shifts.*') => 'Master Shift',
+        request()->routeIs('schedule-templates.*') => 'Template Jadwal',
+        request()->routeIs('bulk-schedule-assignments.*') => 'Terapkan Jadwal',
+        request()->routeIs('payroll-components.*') => 'Master Komponen Gaji',
+        request()->routeIs('payroll-employee-configuration.*') => 'Konfigurasi Payroll Pegawai',
         request()->routeIs('siswa.*') => 'Siswa',
         request()->routeIs('daycare.*') => 'Daycare',
         request()->routeIs('kelas.*') => 'Data Kelas',
@@ -11,7 +24,7 @@
         request()->routeIs('pembayaran.*') => 'Pembayaran',
         request()->routeIs('laporan.*') => 'Laporan',
         request()->routeIs('akun.*') => 'Manajemen Akun',
-        request()->routeIs('profile.*') => 'Profil Saya',
+        request()->routeIs('profile.*', 'employee.profile.*') => 'Profil Saya',
         default => 'Dashboard',
     };
 @endphp
@@ -39,7 +52,7 @@
             class="flex items-center gap-3 rounded-lg p-1.5 transition-all hover:bg-surface-container-low focus:outline-none focus:ring-2 focus:ring-secondary dark:hover:bg-on-primary-fixed-variant"
         >
             <span class="text-right">
-                <span class="block font-label-md text-label-md text-on-surface">{{ auth()->user()->name ?? 'Administrator' }}</span>
+                <span class="block font-label-md text-label-md text-on-surface">{{ auth()->user()?->displayName() ?? 'Administrator' }}</span>
                 <span class="mt-0.5 block">
                     <span class="rounded-full bg-primary-fixed px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-on-primary-fixed">
                         {{ auth()->user()->roleLabel() }}
@@ -47,7 +60,7 @@
                 </span>
             </span>
             <span class="flex h-9 w-9 items-center justify-center rounded-full bg-secondary-container font-bold text-on-secondary-container">
-                {{ strtoupper(substr(auth()->user()->name ?? 'A', 0, 1)) }}
+                {{ auth()->user()?->initials() ?? 'A' }}
             </span>
             <span class="material-symbols-outlined text-[18px] text-on-surface-variant transition-transform" :class="open ? 'rotate-180' : ''" aria-hidden="true">expand_more</span>
         </button>
@@ -67,7 +80,7 @@
         >
             <a
                 x-ref="profileLink"
-                href="{{ route('profile.edit') }}"
+                href="{{ route(auth()->user()->isEmployee() ? 'employee.profile.edit' : 'profile.edit') }}"
                 role="menuitem"
                 @click="open = false"
                 @keydown.arrow-down.prevent="$refs.logoutButton.focus()"
@@ -76,7 +89,7 @@
                 <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">person</span>
                 Profil Saya
             </a>
-            <form method="POST" action="{{ route('logout') }}">
+            <form method="POST" action="{{ route(auth()->user()->isEmployee() ? 'employee.logout' : 'logout') }}">
                 @csrf
                 <button type="submit" x-ref="logoutButton" role="menuitem" @keydown.arrow-up.prevent="$refs.profileLink.focus()" class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-body-md transition-colors hover:bg-surface-container-low focus:bg-surface-container-low focus:outline-none">
                     <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">logout</span>
@@ -88,7 +101,7 @@
 </header>
 
 <!-- Mobile TopNavBar (<lg) -->
-<header class="bg-surface-container-lowest dark:bg-inverse-surface text-primary dark:text-primary-fixed font-label-md text-label-md fixed top-0 inset-x-0 h-16 border-b border-outline-variant dark:border-outline shadow-sm flex justify-between items-center px-margin-mobile z-40 lg:hidden">
+<header class="bg-surface-container-lowest dark:bg-inverse-surface text-primary dark:text-primary-fixed font-label-md text-label-md fixed top-0 inset-x-0 h-16 border-b border-outline-variant dark:border-outline shadow-sm flex justify-between items-center px-margin-mobile z-40 lg:hidden {{ auth()->user()->isEmployee() ? 'employee-mobile-header' : '' }}">
     <div class="flex items-center gap-1 min-w-0">
         <button
             type="button"
@@ -119,7 +132,7 @@
             aria-label="Buka menu akun"
             class="flex h-10 w-10 items-center justify-center rounded-full bg-secondary-container font-bold text-on-secondary-container transition-all focus:outline-none focus:ring-2 focus:ring-secondary"
         >
-            {{ strtoupper(substr(auth()->user()->name ?? 'A', 0, 1)) }}
+            {{ auth()->user()?->initials() ?? 'A' }}
         </button>
 
         <div
@@ -131,12 +144,12 @@
             class="absolute right-0 top-full mt-2 w-64 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 text-on-surface shadow-lg"
         >
             <div class="border-b border-outline-variant px-3 py-2.5">
-                <p class="truncate text-label-md font-label-md text-on-surface">{{ auth()->user()->name ?? 'Administrator' }}</p>
+                <p class="truncate text-label-md font-label-md text-on-surface">{{ auth()->user()?->displayName() ?? 'Administrator' }}</p>
                 <p class="mt-0.5 text-body-sm text-on-surface-variant">{{ auth()->user()->roleLabel() }}</p>
             </div>
             <a
                 x-ref="profileLink"
-                href="{{ route('profile.edit') }}"
+                href="{{ route(auth()->user()->isEmployee() ? 'employee.profile.edit' : 'profile.edit') }}"
                 role="menuitem"
                 @click="open = false"
                 @keydown.arrow-down.prevent="$refs.logoutButton.focus()"
@@ -145,7 +158,7 @@
                 <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">person</span>
                 Profil Saya
             </a>
-            <form method="POST" action="{{ route('logout') }}">
+            <form method="POST" action="{{ route(auth()->user()->isEmployee() ? 'employee.logout' : 'logout') }}">
                 @csrf
                 <button type="submit" x-ref="logoutButton" role="menuitem" @keydown.arrow-up.prevent="$refs.profileLink.focus()" class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-body-md transition-colors hover:bg-surface-container-low focus:bg-surface-container-low focus:outline-none">
                     <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">logout</span>

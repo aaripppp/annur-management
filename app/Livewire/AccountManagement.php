@@ -61,6 +61,10 @@ class AccountManagement extends Component
     {
         $this->authorize('manage-accounts');
 
+        if ($user->isEmployee()) {
+            abort(403, 'Akun pegawai hanya dapat dikelola melalui Master Pegawai.');
+        }
+
         $this->isEditing = true;
         $this->editingUserId = $user->id;
         $this->name = $user->name;
@@ -93,6 +97,14 @@ class AccountManagement extends Component
     {
         $this->authorize('manage-accounts');
 
+        if ($this->isEditing && $this->editingUserId !== null) {
+            $editingUser = User::query()->findOrFail($this->editingUserId);
+
+            if ($editingUser->isEmployee()) {
+                abort(403, 'Akun pegawai hanya dapat dikelola melalui Master Pegawai.');
+            }
+        }
+
         $rules = [
             'name' => ['required', 'string', 'max:255'],
             'email' => [
@@ -103,7 +115,13 @@ class AccountManagement extends Component
                 'max:255',
                 Rule::unique(User::class)->ignore($this->editingUserId),
             ],
-            'role' => ['required', Rule::in([User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN, User::ROLE_TU_UNIT])],
+            'role' => ['required', Rule::in([
+                User::ROLE_SUPER_ADMIN,
+                User::ROLE_ADMIN,
+                User::ROLE_TU_UNIT,
+                User::ROLE_ADMIN_KEPEGAWAIAN,
+                User::ROLE_ADMIN_PAYROLL,
+            ])],
             'school_level' => [
                 'exclude_unless:role,'.User::ROLE_TU_UNIT,
                 'required',
@@ -164,6 +182,10 @@ class AccountManagement extends Component
     {
         $this->authorize('manage-accounts');
 
+        if ($user->isEmployee()) {
+            abort(403, 'Akun pegawai hanya dapat dikelola melalui Master Pegawai.');
+        }
+
         if ($user->is_active) {
             if ($user->id === auth()->id()) {
                 session()->flash('error', 'Akun yang sedang digunakan tidak dapat dinonaktifkan.');
@@ -195,15 +217,17 @@ class AccountManagement extends Component
 
     public function render()
     {
-        $users = User::query()
+        $adminUsersQuery = User::query()->where('role', '!=', User::ROLE_EMPLOYEE);
+
+        $users = (clone $adminUsersQuery)
             ->orderByDesc('is_active')
             ->orderBy('name')
             ->paginate(10);
 
         return view('livewire.account-management', [
             'users' => $users,
-            'totalAccounts' => User::count(),
-            'activeAccounts' => User::query()->where('is_active', true)->count(),
+            'totalAccounts' => (clone $adminUsersQuery)->count(),
+            'activeAccounts' => (clone $adminUsersQuery)->where('is_active', true)->count(),
         ]);
     }
 

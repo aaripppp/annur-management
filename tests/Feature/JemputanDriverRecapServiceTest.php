@@ -25,7 +25,7 @@ function recapManager(string $role = User::ROLE_ADMIN, bool $active = true): Use
     return User::factory()->create(['role' => $role, 'is_active' => $active]);
 }
 
-function recapAcademicYear(): AcademicYear
+function jemputanRecapAcademicYear(): AcademicYear
 {
     return AcademicYear::query()->firstOrCreate(
         ['year' => '2026/2027'],
@@ -125,7 +125,7 @@ beforeEach(function () {
 });
 
 it('generates the twelve July through June bill periods', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear);
@@ -139,7 +139,7 @@ it('generates the twelve July through June bill periods', function () {
 });
 
 it('uses only exact monthly Jemputan bills and only their mixed-payment allocation', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear);
@@ -165,7 +165,7 @@ it('uses only exact monthly Jemputan bills and only their mixed-payment allocati
 });
 
 it('shows a multi-driver student in each driver recap without changing finances', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $drivers = JemputanDriver::factory()->count(2)->create();
     recapAssign($drivers[0], $student, $academicYear);
@@ -194,7 +194,7 @@ it('shows a multi-driver student in each driver recap without changing finances'
 });
 
 it('returns partial and multiple-payment totals with deterministic latest metadata', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear);
@@ -220,7 +220,7 @@ it('returns partial and multiple-payment totals with deterministic latest metada
 });
 
 it('excludes cancelled payments and null bill details', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear);
@@ -260,7 +260,7 @@ it('excludes cancelled payments and null bill details', function () {
 });
 
 it('reflects live payment correction and deletion state', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear);
@@ -286,7 +286,7 @@ it('reflects live payment correction and deletion state', function () {
 });
 
 it('applies bill adjustments and preserves different persisted tariffs per student', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$firstStudent] = recapStudent($academicYear, '8A');
     [$secondStudent] = recapStudent($academicYear, '8B');
     $driver = JemputanDriver::factory()->create();
@@ -317,7 +317,7 @@ it('applies bill adjustments and preserves different persisted tariffs per stude
 });
 
 it('preserves raw over-allocation for anomaly detection', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear);
@@ -333,7 +333,7 @@ it('preserves raw over-allocation for anomaly detection', function () {
 });
 
 it('keeps old bills with the historical driver and applies a move from its effective month', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $oldDriver = JemputanDriver::factory()->create(['name' => 'Sopir Lama']);
     $newDriver = JemputanDriver::factory()->create(['name' => 'Sopir Baru']);
@@ -356,7 +356,7 @@ it('keeps old bills with the historical driver and applies a move from its effec
 });
 
 it('shows no assignment before a historical join while keeping later bill values', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear, '2027-06-01');
@@ -382,7 +382,7 @@ it('shows no assignment before a historical join while keeping later bill values
 });
 
 it('keeps gap months unassigned and restores a rejoined student in the effective month', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear, '2026-07-01', '2026-09-01');
@@ -403,7 +403,7 @@ it('keeps gap months unassigned and restores a rejoined student in the effective
 });
 
 it('counts a bill as unassigned according to its own month', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear, '2026-11-01');
@@ -419,7 +419,7 @@ it('counts a bill as unassigned according to its own month', function () {
 });
 
 it('excludes zero-length and reversed assignments from recap membership', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear, '2026-11-10', '2026-11-10');
@@ -434,7 +434,7 @@ it('excludes zero-length and reversed assignments from recap membership', functi
 });
 
 it('includes assignments without bills and counts unassigned Jemputan bill exceptions', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$assignedStudent] = recapStudent($academicYear, '8A');
     [$unassignedStudent] = recapStudent($academicYear, '8B');
     $driver = JemputanDriver::factory()->create();
@@ -449,7 +449,7 @@ it('includes assignments without bills and counts unassigned Jemputan bill excep
 });
 
 it('uses historical enrollment class and supports school level and class filters', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student, $historicalClass] = recapStudent($academicYear, '8 Historis', 8);
     $currentClass = SchoolClass::factory()->create(['name' => '11 Sekarang', 'level' => 11]);
     $student->update(['class_id' => $currentClass->id]);
@@ -466,7 +466,7 @@ it('uses historical enrollment class and supports school level and class filters
 });
 
 it('performs no writes while generating the recap', function () {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     [$student] = recapStudent($academicYear);
     $driver = JemputanDriver::factory()->create();
     recapAssign($driver, $student, $academicYear);
@@ -484,7 +484,7 @@ it('performs no writes while generating the recap', function () {
 });
 
 it('keeps SELECT queries constant as the student chunk grows', function (int $studentCount) {
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     $driver = JemputanDriver::factory()->create();
     $otherDriver = JemputanDriver::factory()->create();
     $type = recapPaymentType('Jemputan');
@@ -511,7 +511,7 @@ it('keeps SELECT queries constant as the student chunk grows', function (int $st
 it('allows active Admin and Superadmin users to generate a recap', function (string $role) {
     auth()->logout();
     $this->actingAs(recapManager($role));
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     $driver = JemputanDriver::factory()->create();
 
     expect(app(JemputanDriverRecapService::class)->generate($academicYear->id, $driver->id)['driver']['id'])->toBe($driver->id);
@@ -524,7 +524,7 @@ it('denies recap generation to guests TU Unit and inactive administrators', func
         $this->actingAs(recapManager($role, $active));
     }
 
-    $academicYear = recapAcademicYear();
+    $academicYear = jemputanRecapAcademicYear();
     $driver = JemputanDriver::factory()->create();
 
     expect(fn () => app(JemputanDriverRecapService::class)->generate($academicYear->id, $driver->id))

@@ -12,6 +12,8 @@ class AppLayout extends Component
      */
     public function render(): View
     {
-        return view('layouts.app');
+        $layout = auth()->user()?->isEmployee() ? 'layouts.employee' : 'layouts.app';
+
+        return view($layout);
     }
 }

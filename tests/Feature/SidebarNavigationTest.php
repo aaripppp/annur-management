@@ -55,12 +55,16 @@ it('renders the reorganized sidebar structure on the dashboard', function () {
     $response->assertSee('id="nav-daycare-panel"', false);
     $response->assertSee('id="nav-master-data-toggle"', false);
     $response->assertSee('id="nav-master-data-panel"', false);
+    $response->assertSee('id="nav-staffing-toggle"', false);
+    $response->assertSee('id="nav-staffing-panel"', false);
 
     $response->assertSee(':aria-expanded="siswaOpen ? \'true\' : \'false\'"', false);
     $response->assertSee(':aria-expanded="daycareOpen ? \'true\' : \'false\'"', false);
     $response->assertSee(':aria-expanded="masterDataOpen ? \'true\' : \'false\'"', false);
+    $response->assertSee(':aria-expanded="staffingOpen ? \'true\' : \'false\'"', false);
 
     $response->assertSee('Master Data', false);
+    $response->assertSee('Kepegawaian', false);
     $response->assertSee('Pengaturan', false);
     $response->assertSee('Keluar', false);
     $response->assertSee('YPI Nurrahim An-nur', false);
@@ -79,6 +83,8 @@ it('renders the reorganized sidebar structure on the dashboard', function () {
     $response->assertSee('href="'.route('tarif-pembayaran.index').'"', false);
     $response->assertSee('href="'.route('kelas.index').'"', false);
     $response->assertSee('href="'.route('tahun-ajaran.index').'"', false);
+    $response->assertSee('href="'.route('employees.index').'"', false);
+    $response->assertSee('href="'.route('school-units.index').'"', false);
 });
 
 it('removes the duplicate top-level pembayaran and laporan links', function () {
@@ -281,12 +287,13 @@ it('wires every sidebar parent to the persisted state component', function () {
 
     $response = $this->get(route('dashboard'));
 
-    expect(sidebarSeeCount($response, 'x-data="sidebarMenu('))->toBe(4);
+    expect(sidebarSeeCount($response, 'x-data="sidebarMenu('))->toBe(5);
     expect(sidebarSeeCount($response, "x-data=\"sidebarMenu('siswa'"))->toBe(1);
     expect(sidebarSeeCount($response, "x-data=\"sidebarMenu('jemputan'"))->toBe(1);
     expect(sidebarSeeCount($response, "x-data=\"sidebarMenu('daycare'"))->toBe(1);
     expect(sidebarSeeCount($response, "x-data=\"sidebarMenu('masterData'"))->toBe(1);
-    expect(sidebarSeeCount($response, '@click="toggle()"'))->toBe(4);
+    expect(sidebarSeeCount($response, "x-data=\"sidebarMenu('staffing'"))->toBe(1);
+    expect(sidebarSeeCount($response, '@click="toggle()"'))->toBe(5);
 });
 
 it('keeps submenu state independent from active-route highlighting', function () {
@@ -308,6 +315,7 @@ it('persists each sidebar parent under its own storage key', function () {
     expect($source)->toContain('sidebar.jemputan.open');
     expect($source)->toContain('sidebar.daycare.open');
     expect($source)->toContain('sidebar.masterData.open');
+    expect($source)->toContain('sidebar.staffing.open');
     expect($source)->toContain('window.sidebarMenu');
 });
 

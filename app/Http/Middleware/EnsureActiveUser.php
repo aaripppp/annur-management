@@ -19,12 +19,15 @@ class EnsureActiveUser
         $user = $request->user();
 
         if ($user !== null && ! $user->isActive()) {
+            $loginRoute = $user->isEmployee() ? 'employee.login' : 'login';
+            $errorField = $user->isEmployee() ? 'employee_number' : 'email';
+
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return redirect()->route('login')
-                ->withErrors(['email' => 'Akun Anda sedang dinonaktifkan. Hubungi administrator.']);
+            return redirect()->route($loginRoute)
+                ->withErrors([$errorField => 'Akun Anda sedang dinonaktifkan. Hubungi administrator.']);
         }
 
         return $next($request);

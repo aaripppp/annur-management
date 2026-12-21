@@ -3,14 +3,23 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 class PasswordController extends Controller
 {
+    public function changeRequired(): View
+    {
+        return view('auth.change-required-password');
+    }
+
     /**
      * Update the user's password.
      */
@@ -18,7 +27,7 @@ class PasswordController extends Controller
     {
         try {
             $validated = $request->validateWithBag('updatePassword', [
-                'current_password' => ['required', 'current_password'],
+                'current_password' => ['required', 'string'],
                 'password' => ['required', Password::defaults(), 'confirmed'],
                 'password_confirmation' => ['required', 'same:password'],
             ], [
@@ -30,6 +39,23 @@ class PasswordController extends Controller
                 'password_confirmation.required' => 'Konfirmasi password baru wajib diisi.',
                 'password_confirmation.same' => 'Konfirmasi password tidak cocok.',
             ]);
+
+            $user = DB::transaction(function () use ($request, $validated): User {
+                $user = User::query()->lockForUpdate()->findOrFail($request->user()->getAuthIdentifier());
+
+                if (! Hash::check($validated['current_password'], $user->password)) {
+                    throw ValidationException::withMessages([
+                        'current_password' => 'Password saat ini tidak sesuai.',
+                    ])->errorBag('updatePassword');
+                }
+
+                $user->password = $validated['password'];
+                $user->save();
+
+                return $user;
+            });
+
+            Auth::guard('web')->setUser($user);
         } catch (ValidationException $exception) {
             $request->session()->flash('profile_notification', [
                 'type' => 'error',
@@ -37,12 +63,13 @@ class PasswordController extends Controller
                     ?? 'Password belum dapat diperbarui.',
             ]);
 
+            if ($request->user()?->isEmployee()) {
+                $request->session()->flash('employee_profile_sheet', 'password');
+                $request->session()->flash('employee_profile_password_errors', $exception->errors());
+            }
+
             throw $exception;
         }
-
-        $request->user()->update([
-            'password' => Hash::make($validated['password']),
-        ]);
 
         return back()->with('profile_notification', [
             'type' => 'success',

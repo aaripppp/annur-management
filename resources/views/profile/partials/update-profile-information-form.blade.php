@@ -6,19 +6,24 @@
             {{ __('Informasi Profil') }}
         </h2>
         <p class="mt-1 text-body-sm text-on-surface-variant">
-            {{ __('Perbarui nama, email, dan jabatan Anda.') }}
+            {{ $user->isEmployee() ? __('Perbarui email pribadi Anda. Identitas pegawai dikelola oleh administrator.') : __('Perbarui nama, email, dan jabatan Anda.') }}
         </p>
     </header>
 
-    <form method="post" action="{{ route('profile.update') }}" class="mt-6 space-y-6">
+    <form method="post" action="{{ route($user->isEmployee() ? 'employee.profile.update' : 'profile.update') }}" class="mt-6 space-y-6">
         @csrf
         @method('patch')
 
         <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
                 <x-input-label for="name" :value="__('Nama Lengkap')" />
-                <x-text-input id="name" name="name" type="text" class="mt-1 block w-full {{ $profileErrors->has('name') ? 'border-error focus:border-error focus:ring-error' : '' }}" :value="old('name', $user->name)" required autofocus autocomplete="name" :aria-invalid="$profileErrors->has('name') ? 'true' : 'false'" aria-describedby="profile-name-error" />
-                <x-input-error id="profile-name-error" role="alert" class="mt-2" :messages="$profileErrors->get('name')" />
+                @if ($user->isEmployee())
+                    <x-text-input id="name" type="text" class="mt-1 block w-full bg-surface-container-low text-on-surface-variant" :value="$user->employee?->name ?? '-'" disabled />
+                    <p class="mt-2 text-body-sm text-on-surface-variant">Nama mengikuti master pegawai dan tidak dapat diubah dari profil pribadi.</p>
+                @else
+                    <x-text-input id="name" name="name" type="text" class="mt-1 block w-full {{ $profileErrors->has('name') ? 'border-error focus:border-error focus:ring-error' : '' }}" :value="old('name', $user->name)" required autofocus autocomplete="name" :aria-invalid="$profileErrors->has('name') ? 'true' : 'false'" aria-describedby="profile-name-error" />
+                    <x-input-error id="profile-name-error" role="alert" class="mt-2" :messages="$profileErrors->get('name')" />
+                @endif
             </div>
 
             <div>
@@ -29,7 +34,10 @@
 
             <div class="md:col-span-2">
                 <x-input-label for="position" :value="__('Jabatan')" />
-                @if ($user->hasReservedPosition())
+                @if ($user->isEmployee())
+                    <x-text-input id="position" type="text" class="mt-1 block w-full bg-surface-container-low text-on-surface-variant" :value="$user->employee?->position ?? '-'" disabled />
+                    <p class="mt-2 text-body-sm text-on-surface-variant">Jabatan mengikuti master pegawai dan hanya dapat diubah oleh administrator.</p>
+                @elseif ($user->hasReservedPosition())
                     <x-text-input id="position" type="text" class="mt-1 block w-full bg-surface-container-low text-on-surface-variant" :value="$user->position" disabled />
                     <p class="mt-2 text-body-sm text-on-surface-variant">Jabatan ini memiliki kewenangan laporan keuangan dan hanya dapat diubah oleh Superadmin.</p>
                 @else
@@ -60,7 +68,7 @@
                     </div>
                 @endif
             </div>
-            <p class="mt-3 text-body-sm text-on-surface-variant">Role, unit sekolah, dan status akun hanya dapat diubah melalui Manajemen Akun.</p>
+            <p class="mt-3 text-body-sm text-on-surface-variant">Role, unit sekolah, dan status akun hanya dapat diubah oleh administrator.</p>
         </div>
 
         <div class="flex items-center gap-4">

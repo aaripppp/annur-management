@@ -29,6 +29,7 @@
         || request()->routeIs('aturan-kenaikan-kelas.*');
 
     $isAccountActive = request()->routeIs('akun.*');
+    $isStaffingActive = request()->routeIs('employees.*', 'school-units.*', 'employee-schedules.*', 'attendance-group-work-schedules.*', 'attendance-group-calendar.*', 'work-shifts.*', 'schedule-templates.*', 'bulk-schedule-assignments.*');
 @endphp
 
 <!-- Drawer overlay (mobile / <lg) -->

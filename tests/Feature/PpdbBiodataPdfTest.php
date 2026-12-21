@@ -114,7 +114,7 @@ function ppdbBiodataParent(ProspectiveStudent $student, string $role, array $ove
             default => 'Dewi Lestari',
         },
         'no_telp' => '081234567890',
-        'occupation' => 'Karyawan',
+        'occupation' => 'Pegawai',
         'income_range' => ParentIncomeRange::OneToTwoMillion,
     ], $overrides));
 }

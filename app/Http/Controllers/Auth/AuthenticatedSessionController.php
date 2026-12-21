@@ -28,10 +28,16 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        $landingRoute = $request->user()->isTuUnit() ? 'siswa.index' : 'dashboard';
+        $landingRoute = match (true) {
+            $request->user()->isEmployee() => 'employee.home',
+            $request->user()->isTuUnit() => 'siswa.index',
+            $request->user()->isAdminKepegawaian() => 'employees.index',
+            $request->user()->isAdminPayroll() => 'attendance-recap.index',
+            default => 'dashboard',
+        };
 
         return redirect()->route($landingRoute)
-            ->with('success', 'Selamat datang, '.$request->user()->name.'!');
+            ->with('success', 'Selamat datang, '.$request->user()->displayName().'!');
     }
 
     /**

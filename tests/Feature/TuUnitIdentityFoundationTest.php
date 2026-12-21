@@ -139,7 +139,7 @@ it('authenticates an active TU to the scoped Student listing', function () {
         ->assertSee('SMP');
 });
 
-it('rejects inactive or unitless TU authentication', function (array $attributes, string $message) {
+it('rejects inactive or unitless TU authentication generically', function (array $attributes) {
     $user = identityFoundationUser(User::ROLE_TU_UNIT, $attributes);
 
     $this->from(route('login'))->post(route('login'), [
@@ -148,15 +148,13 @@ it('rejects inactive or unitless TU authentication', function (array $attributes
     ])->assertSessionHasErrors(['email']);
 
     $this->assertGuest();
-    expect(session('errors')->first('email'))->toContain($message);
+    expect(session('errors')->first('email'))->toBe(trans('auth.failed'));
 })->with([
     'inactive TU' => [
         ['school_level' => SchoolLevel::TK, 'is_active' => false],
-        'Akun Anda sedang dinonaktifkan',
     ],
     'unitless TU' => [
         ['school_level' => null],
-        'Unit sekolah akun TU belum ditentukan',
     ],
 ]);
 
@@ -195,7 +193,7 @@ it('blocks TU from unrelated modules', function (string $routeName) {
 })->with([
     'dashboard' => ['dashboard'],
     'payments' => ['pembayaran.index'],
-    'reports' => ['laporan.index'],
+    'bank master' => ['bank.index'],
     'master data' => ['kelas.index'],
     'daycare' => ['daycare.index'],
 ]);

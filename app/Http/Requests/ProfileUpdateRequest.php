@@ -30,7 +30,9 @@ class ProfileUpdateRequest extends FormRequest
         $emailChanged = is_string($email) && filled($email) && $email !== $this->user()->email;
 
         return [
-            'name' => ['required', 'string', 'max:255'],
+            'name' => $this->user()->isEmployee()
+                ? ['prohibited']
+                : ['required', 'string', 'max:255'],
             'email' => [
                 'required',
                 'string',
@@ -42,7 +44,7 @@ class ProfileUpdateRequest extends FormRequest
             'current_password' => $emailChanged
                 ? ['required', 'current_password']
                 : ['nullable'],
-            'position' => $this->user()->hasReservedPosition()
+            'position' => $this->user()->isEmployee() || $this->user()->hasReservedPosition()
                 ? ['prohibited']
                 : [
                     'nullable',
@@ -85,6 +87,7 @@ class ProfileUpdateRequest extends FormRequest
             'name.required' => 'Nama wajib diisi.',
             'name.string' => 'Nama harus berupa teks.',
             'name.max' => 'Nama maksimal 255 karakter.',
+            'name.prohibited' => 'Nama pegawai hanya dapat diubah oleh administrator.',
             'email.required' => 'Email wajib diisi.',
             'email.string' => 'Email harus berupa teks.',
             'email.lowercase' => 'Email harus menggunakan huruf kecil.',
@@ -95,7 +98,9 @@ class ProfileUpdateRequest extends FormRequest
             'current_password.current_password' => 'Password saat ini tidak sesuai.',
             'position.string' => 'Jabatan harus berupa teks.',
             'position.max' => 'Jabatan maksimal 255 karakter.',
-            'position.prohibited' => 'Jabatan tidak diperbolehkan diubah melalui Profil Saya.',
+            'position.prohibited' => $this->user()->isEmployee()
+                ? 'Jabatan pegawai hanya dapat diubah oleh administrator.'
+                : 'Jabatan tidak diperbolehkan diubah melalui Profil Saya.',
         ];
     }
 
@@ -105,6 +110,11 @@ class ProfileUpdateRequest extends FormRequest
             'type' => 'error',
             'message' => $validator->errors()->first(),
         ]);
+
+        if ($this->user()?->isEmployee()) {
+            $this->session()->flash('employee_profile_sheet', 'email');
+            $this->session()->flash('employee_profile_email_errors', $validator->errors()->toArray());
+        }
 
         parent::failedValidation($validator);
     }

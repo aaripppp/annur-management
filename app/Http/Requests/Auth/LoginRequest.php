@@ -2,17 +2,22 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\Employee;
 use App\Models\User;
+use App\Services\EmployeeAccessService;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
+    private ?string $rateLimitIdentity = null;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -29,7 +34,12 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
+            'email' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::when(! $this->identifierIsEmail(), ['max:50']),
+            ],
             'password' => ['required', 'string'],
         ];
     }
@@ -41,28 +51,23 @@ class LoginRequest extends FormRequest
      */
     public function authenticate(): void
     {
+        $identifier = trim((string) $this->input('email'));
+        $user = $this->resolveUser($identifier);
+
         $this->ensureIsNotRateLimited();
 
-        $user = User::query()->where('email', $this->input('email'))->first();
-
-        if ($user && ! $user->is_active) {
-            throw ValidationException::withMessages([
-                'email' => 'Akun Anda sedang dinonaktifkan. Hubungi administrator.',
-            ]);
+        if ($user === null
+            || ! $user->isActive()
+            || ($user->isTuUnit() && $user->school_level === null)
+            || ($user->isEmployee() && ! app(EmployeeAccessService::class)->allows($user))) {
+            $this->failAuthentication();
         }
 
-        if ($user?->isTuUnit() && $user->school_level === null) {
-            throw ValidationException::withMessages([
-                'email' => 'Unit sekolah akun TU belum ditentukan. Hubungi administrator.',
-            ]);
-        }
-
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
-            RateLimiter::hit($this->throttleKey());
-
-            throw ValidationException::withMessages([
-                'email' => trans('auth.failed'),
-            ]);
+        if (! Auth::attempt([
+            'email' => $user->email,
+            'password' => $this->input('password'),
+        ], $this->boolean('remember'))) {
+            $this->failAuthentication();
         }
 
         RateLimiter::clear($this->throttleKey());
@@ -96,6 +101,79 @@ class LoginRequest extends FormRequest
      */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+        $identity = $this->rateLimitIdentity ?? $this->normalizedThrottleIdentity();
+
+        return Str::transliterate(Str::lower($identity).'|'.$this->ip());
+    }
+
+    private function resolveUser(string $identifier): ?User
+    {
+        if (filter_var($identifier, FILTER_VALIDATE_EMAIL) !== false) {
+            $user = User::query()->where('email', $identifier)->first();
+
+            if ($user?->isEmployee()) {
+                $employeeNumber = $user->employee?->employee_number;
+                $this->rateLimitIdentity = $employeeNumber === null
+                    ? Str::lower($identifier)
+                    : $this->normalizeEmployeeNumber($employeeNumber);
+
+                return null;
+            }
+
+            $this->rateLimitIdentity = Str::lower($identifier);
+
+            return $user;
+        }
+
+        $employeeNumber = $this->normalizeEmployeeNumber($identifier);
+        $this->rateLimitIdentity = $employeeNumber;
+        $employee = Employee::query()->with('user')->where('employee_number', $employeeNumber)->first();
+
+        if ($employee?->user === null || ! $employee->user->isEmployee()) {
+            return null;
+        }
+
+        $employee->user->setRelation('employee', $employee);
+
+        return $employee->user;
+    }
+
+    private function normalizedThrottleIdentity(): string
+    {
+        $identifier = trim((string) $this->input('email'));
+
+        if (filter_var($identifier, FILTER_VALIDATE_EMAIL) === false) {
+            return $this->normalizeEmployeeNumber($identifier);
+        }
+
+        $user = User::query()->where('email', $identifier)->first();
+
+        if ($user?->isEmployee() && $user->employee !== null) {
+            return $this->normalizeEmployeeNumber($user->employee->employee_number);
+        }
+
+        return Str::lower($identifier);
+    }
+
+    private function normalizeEmployeeNumber(string $employeeNumber): string
+    {
+        return Str::upper(trim($employeeNumber));
+    }
+
+    private function identifierIsEmail(): bool
+    {
+        return filter_var(trim((string) $this->input('email')), FILTER_VALIDATE_EMAIL) !== false;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function failAuthentication(): never
+    {
+        RateLimiter::hit($this->throttleKey());
+
+        throw ValidationException::withMessages([
+            'email' => trans('auth.failed'),
+        ]);
     }
 }

@@ -168,7 +168,7 @@ function recapExportWidthForColumn(array $widths, int $column): ?float
     return null;
 }
 
-function recapExportYear(
+function studentClassPaymentRecapExportYear(
     string $year = '2026/2027',
     string $startDate = '2026-07-01',
     string $endDate = '2027-06-30',
@@ -181,7 +181,7 @@ function recapExportYear(
 }
 
 it('protects export routes and rejects a class outside the selected unit', function () {
-    $academicYear = recapExportYear();
+    $academicYear = studentClassPaymentRecapExportYear();
     $sdClass = SchoolClass::query()->create(['name' => 'VI A', 'level' => 6]);
 
     $this->get(route('laporan.kelas.export', [
@@ -200,8 +200,8 @@ it('protects export routes and rejects a class outside the selected unit', funct
 });
 
 it('exports one historical class with canonical totals and Jemputan data', function () {
-    $academicYear = recapExportYear();
-    $otherYear = recapExportYear('2025/2026', '2025-07-01', '2026-06-30');
+    $academicYear = studentClassPaymentRecapExportYear();
+    $otherYear = studentClassPaymentRecapExportYear('2025/2026', '2025-07-01', '2026-06-30');
     $selectedClass = SchoolClass::query()->create(['name' => 'VII A', 'level' => 7]);
     $otherClass = SchoolClass::query()->create(['name' => 'VII B', 'level' => 7]);
     $currentClass = SchoolClass::query()->create(['name' => 'VIII A', 'level' => 8]);
@@ -336,7 +336,7 @@ it('exports one historical class with canonical totals and Jemputan data', funct
 });
 
 it('exports every category state with semantic styles while preserving body formatting', function () {
-    $academicYear = recapExportYear();
+    $academicYear = studentClassPaymentRecapExportYear();
     $schoolClass = SchoolClass::query()->create(['name' => 'VII Kategori', 'level' => 7]);
     $spp = configureRecapExportType('SPP', BillFrequency::Monthly, [7], 970_000);
     $employee = StudentCategory::factory()->create(['name' => 'Anak Pegawai', 'code' => 'anak_pegawai']);
@@ -431,8 +431,8 @@ it('exports every category state with semantic styles while preserving body form
 });
 
 it('exports only eligible unit classes in level and name order', function () {
-    $academicYear = recapExportYear();
-    $otherYear = recapExportYear('2027/2028', '2027-07-01', '2028-06-30');
+    $academicYear = studentClassPaymentRecapExportYear();
+    $otherYear = studentClassPaymentRecapExportYear('2027/2028', '2027-07-01', '2028-06-30');
     $classSevenB = SchoolClass::query()->create(['name' => 'VII B', 'level' => 7]);
     $classSevenA = SchoolClass::query()->create(['name' => 'VII A', 'level' => 7]);
     $classEightA = SchoolClass::query()->create(['name' => 'VIII A', 'level' => 8]);
@@ -517,7 +517,7 @@ it('exports only eligible unit classes in level and name order', function () {
 });
 
 it('sanitizes and de-duplicates worksheet names deterministically', function () {
-    $academicYear = recapExportYear();
+    $academicYear = studentClassPaymentRecapExportYear();
     $classes = collect([
         ['name' => 'VII/A', 'level' => 7],
         ['name' => 'VII?A', 'level' => 7],
@@ -556,7 +556,7 @@ it('sanitizes and de-duplicates worksheet names deterministically', function () 
 });
 
 it('deletes the temporary workbook after the download response is sent', function () {
-    $academicYear = recapExportYear();
+    $academicYear = studentClassPaymentRecapExportYear();
     $schoolClass = SchoolClass::query()->create(['name' => 'VII A', 'level' => 7]);
     $student = Student::factory()->create(['class_id' => $schoolClass->id]);
     enrollRecapExportStudent($student, $academicYear, $schoolClass);

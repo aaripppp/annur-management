@@ -57,7 +57,7 @@ function expectBoundarySidebarActive(string $html, string $activeUrl, string $in
         ->and($html)->toContain("sidebarMenu('siswa', true)");
 }
 
-it('shows each TU unit only student links class recap and logout', function (SchoolLevel $schoolLevel) {
+it('shows each TU unit only student attendance and payroll input links with logout', function (SchoolLevel $schoolLevel) {
     $this->actingAs(tuBoundaryUser($schoolLevel));
 
     $sidebar = renderBoundarySidebar();
@@ -71,6 +71,14 @@ it('shows each TU unit only student links class recap and logout', function (Sch
         ->toContain('Calon Siswa')
         ->toContain('href="'.route('laporan.index', ['tab' => 'class']).'"')
         ->toContain('Laporan')
+        ->toContain('href="'.route('daily-attendance-monitoring.index').'"')
+        ->toContain('Monitoring Absensi')
+        ->toContain('href="'.route('attendance-recap.index').'"')
+        ->toContain('Rekap Absensi')
+        ->toContain('href="'.route('attendance-report.index').'"')
+        ->toContain('Laporan Absensi')
+        ->toContain('href="'.route('payroll-quantity-input.index').'"')
+        ->toContain('Input Data Payroll')
         ->toContain('action="'.route('logout').'"')
         ->toContain('Keluar')
         ->not->toContain('Dashboard')
@@ -81,7 +89,7 @@ it('shows each TU unit only student links class recap and logout', function (Sch
         ->not->toContain('Pengaturan')
         ->not->toContain('Manajemen Akun');
 
-    expect(substr_count($sidebar, '<a '))->toBe(3);
+    expect(substr_count($sidebar, '<a '))->toBe(7);
 })->with([
     'TK' => SchoolLevel::TK,
     'SD' => SchoolLevel::SD,
