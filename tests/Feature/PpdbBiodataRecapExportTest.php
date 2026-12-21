@@ -25,7 +25,7 @@ function recapExportUser(string $role = User::ROLE_ADMIN, bool $active = true): 
     ]);
 }
 
-function recapExportYear(string $year = '2034/2035'): AcademicYear
+function ppdbBiodataRecapExportYear(string $year = '2034/2035'): AcademicYear
 {
     [$start, $end] = explode('/', $year);
 
@@ -98,7 +98,7 @@ function recapExportRegistrationNumbers(array $sheets): array
 }
 
 beforeEach(function () {
-    $this->year = recapExportYear();
+    $this->year = ppdbBiodataRecapExportYear();
     $this->smpClass = SchoolClass::factory()->create(['level' => 8]);
     $this->exportParameters = [
         'academic_year_id' => $this->year->id,
@@ -172,7 +172,7 @@ it('rejects missing and invalid export parameters', function () {
 });
 
 it('isolates academic year and status while preserving registered and converted', function () {
-    $otherYear = recapExportYear('2035/2036');
+    $otherYear = ppdbBiodataRecapExportYear('2035/2036');
     $registered = recapExportApplicant($this->year, $this->smpClass, ['registration_number' => 'REG-TARGET']);
     $converted = recapExportApplicant($this->year, $this->smpClass, [
         'registration_number' => 'REG-CONVERTED',

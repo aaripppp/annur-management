@@ -1,11 +1,26 @@
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
+    @php
+        $isEmployeePortal = auth()->user()?->isEmployee() ?? false;
+    @endphp
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>{{ $title ?? 'Dashboard - Annur Management' }}</title>
     <link rel="icon" type="image/png" href="{{ asset('images/annur_logo2.png') }}">
     <link rel="shortcut icon" type="image/png" href="{{ asset('images/annur_logo2.png') }}">
+
+    @if ($isEmployeePortal)
+        <meta name="employee-pwa" content="enabled">
+        <meta name="employee-pwa-service-worker" content="{{ route('employee.pwa.service-worker', absolute: false) }}">
+        <meta name="theme-color" content="#091426">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+        <meta name="apple-mobile-web-app-title" content="Absensi ANNUR">
+        <link rel="manifest" href="{{ route('employee.pwa.manifest', absolute: false) }}">
+        <link rel="apple-touch-icon" sizes="180x180" href="{{ route('employee.pwa.icon', ['filename' => 'apple-touch-icon.png'], absolute: false) }}">
+    @endif
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -24,7 +39,7 @@
     @livewireStyles
 </head>
 <body
-    class="bg-background text-on-background font-body-md antialiased min-h-screen overflow-x-clip"
+    class="bg-background text-on-background font-body-md antialiased min-h-screen overflow-x-clip {{ $isEmployeePortal ? 'employee-pwa-shell' : '' }}"
     x-data="sidebarDrawer()"
     x-effect="document.documentElement.style.overflow = (sidebarOpen ? 'hidden' : '')"
     @keydown.escape.window="sidebarOpen && close()"
@@ -86,10 +101,14 @@
     @include('layouts.header')
 
     <!-- Main Content Area -->
-    <main class="lg:ml-sidebar-width pt-20 lg:pt-24 px-margin-mobile lg:px-margin-desktop pb-margin-mobile lg:pb-margin-desktop min-h-screen flex flex-col gap-stack-lg">
+    <main class="lg:ml-sidebar-width pt-20 lg:pt-24 px-margin-mobile lg:px-margin-desktop pb-margin-mobile lg:pb-margin-desktop min-h-screen flex flex-col gap-stack-lg {{ $isEmployeePortal ? 'employee-pwa-main' : '' }}">
         {{ $slot ?? '' }}
         @yield('content')
     </main>
+
+    @if ($isEmployeePortal)
+        @include('layouts.employee-bottom-nav')
+    @endif
 
     @livewireScripts
 </body>

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#142e29">
+    <title>Sedang Tidak Ada Koneksi</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: #f4f6f3;
+            color: #142e29;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            min-height: 100vh;
+            min-height: 100dvh;
+            margin: 0;
+            display: grid;
+            place-items: center;
+            padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+            background: #f4f6f3;
+        }
+
+        main {
+            width: min(100%, 420px);
+            padding: 32px 24px;
+            border: 1px solid #dce4da;
+            border-radius: 24px;
+            background: #ffffff;
+            text-align: center;
+            box-shadow: 0 8px 24px rgba(20, 46, 41, 0.06);
+        }
+
+        .status {
+            width: 72px;
+            height: 72px;
+            margin: 0 auto 20px;
+            border-radius: 24px;
+            background: #e4ecdf;
+            color: #142e29;
+            display: grid;
+            place-items: center;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 24px;
+            line-height: 1.25;
+            letter-spacing: -0.01em;
+        }
+
+        p {
+            margin: 12px 0 0;
+            color: #687a70;
+            line-height: 1.6;
+        }
+
+        .action {
+            display: inline-block;
+            margin-top: 24px;
+            padding: 12px 18px;
+            border-radius: 14px;
+            background: #d7e8b5;
+            color: #142e29;
+            text-decoration: none;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <div class="status" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+                <path d="M3 9.5C7.5 5.5 16.5 5.5 21 9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M6.5 13C9.5 10.5 14.5 10.5 17.5 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M10 16.5C11.2 15.5 12.8 15.5 14 16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <circle cx="12" cy="19" r="1" fill="currentColor"/>
+                <path d="M4 4L20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+        </div>
+        <h1>Sedang tidak ada koneksi</h1>
+        <p>Halaman ini belum bisa dimuat. Periksa koneksi internet Anda, lalu coba buka lagi saat sudah tersambung.</p>
+        <a class="action" href="/pegawai/beranda">Coba lagi</a>
+    </main>
+</body>
+</html>

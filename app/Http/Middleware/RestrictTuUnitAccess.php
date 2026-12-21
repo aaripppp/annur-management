@@ -25,6 +25,10 @@ class RestrictTuUnitAccess
         'prospective-student-bulk-update',
         'ppdb-document-replacer',
         'school-daily-report',
+        'daily-attendance-monitoring',
+        'attendance-recap',
+        'attendance-report',
+        'payroll-quantity-input',
     ];
 
     /**
@@ -69,6 +73,13 @@ class RestrictTuUnitAccess
             'laporan.index',
             'laporan.kelas.export',
             'laporan.kelas.unit.export',
+            'daily-attendance-monitoring.index',
+            'daily-attendance-monitoring.selfie',
+            'attendance-recap.index',
+            'attendance-report.index',
+            'attendance-report.export',
+            'attendance-report.pdf',
+            'payroll-quantity-input.index',
         )) {
             return $next($request);
         }

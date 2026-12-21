@@ -1,13 +1,21 @@
 <?php
 
+use App\Http\Controllers\AttendanceReportExportController;
+use App\Http\Controllers\AttendanceReportPdfController;
+use App\Http\Controllers\AttendanceSelfieController;
+use App\Http\Controllers\Auth\EmployeeAuthenticatedSessionController;
+use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\DaycareDailyReportExportController;
 use App\Http\Controllers\DaycareDailyReportHistoryPdfController;
 use App\Http\Controllers\DaycareDailyReportPdfController;
 use App\Http\Controllers\DaycareMonthlyReportExportController;
 use App\Http\Controllers\DaycareMonthlyReportPdfController;
+use App\Http\Controllers\EmployeePayrollSlipPdfController;
+use App\Http\Controllers\EmployeePwaAssetController;
 use App\Http\Controllers\JemputanDriverRecapExportController;
 use App\Http\Controllers\JemputanDriverSalaryExportController;
 use App\Http\Controllers\JemputanDriverSemesterRecapExportController;
+use App\Http\Controllers\PayrollSlipPdfController;
 use App\Http\Controllers\PpdbBiodataPdfController;
 use App\Http\Controllers\PpdbBiodataRecapExportController;
 use App\Http\Controllers\PpdbDocumentController;
@@ -30,10 +38,20 @@ use App\Http\Controllers\StudentTargetArrearsReportExportController;
 use App\Http\Controllers\StudentTargetArrearsReportPdfController;
 use App\Http\Controllers\StudentUnitClassPaymentRecapExportController;
 use App\Http\Middleware\AddPrivateResponseHeaders;
+use App\Http\Middleware\RestrictEmployeeAccess;
+use App\Http\Middleware\RestrictTuUnitAccess;
 use App\Livewire\AcademicYearManagement;
 use App\Livewire\AccountManagement;
+use App\Livewire\AttendanceGroupCalendarManagement;
+use App\Livewire\AttendanceGroupWorkScheduleManagement;
+use App\Livewire\AttendanceLocationManagement;
+use App\Livewire\AttendanceRecap;
+use App\Livewire\AttendanceReport;
+use App\Livewire\AttendanceSelfieMaintenance;
 use App\Livewire\BankManagement;
+use App\Livewire\BulkScheduleAssignmentManagement;
 use App\Livewire\ClassPromotionRuleManagement;
+use App\Livewire\DailyAttendanceMonitoring;
 use App\Livewire\Dashboard;
 use App\Livewire\DaycareBulkUpdate;
 use App\Livewire\DaycareDailyReport;
@@ -44,10 +62,18 @@ use App\Livewire\DaycarePaymentCreate;
 use App\Livewire\DaycarePaymentEdit;
 use App\Livewire\DaycarePaymentEntry;
 use App\Livewire\DaycarePaymentShow;
+use App\Livewire\EmployeeBulkUpdate;
+use App\Livewire\EmployeeHome;
+use App\Livewire\EmployeeImport;
+use App\Livewire\EmployeeManagement;
+use App\Livewire\EmployeePayslips;
+use App\Livewire\EmployeePayslipShow;
+use App\Livewire\EmployeeWorkScheduleManagement;
 use App\Livewire\JemputanDriverManagement;
 use App\Livewire\JemputanDriverRecap;
 use App\Livewire\JemputanDriverSalary;
 use App\Livewire\JemputanDriverSemesterRecap;
+use App\Livewire\MonthlyPayrollManagement;
 use App\Livewire\PaymentCorrection;
 use App\Livewire\PaymentCreate;
 use App\Livewire\PaymentEdit;
@@ -55,6 +81,10 @@ use App\Livewire\PaymentIndex;
 use App\Livewire\PaymentRateManagement;
 use App\Livewire\PaymentShow;
 use App\Livewire\PaymentTypeManagement;
+use App\Livewire\PayrollComponentManagement;
+use App\Livewire\PayrollEmployeeConfiguration;
+use App\Livewire\PayrollFix;
+use App\Livewire\PayrollQuantityInput;
 use App\Livewire\PpdbAcademicYearSettingsManagement;
 use App\Livewire\PpdbDefaultClassMappingManagement;
 use App\Livewire\PpdbPublicRegistration;
@@ -67,8 +97,10 @@ use App\Livewire\ProspectiveStudentBulkUpdate;
 use App\Livewire\ProspectiveStudentDetail;
 use App\Livewire\ProspectiveStudentImport;
 use App\Livewire\ProspectiveStudentManagement;
+use App\Livewire\ScheduleTemplateManagement;
 use App\Livewire\SchoolClassManagement;
 use App\Livewire\SchoolDailyReport;
+use App\Livewire\SchoolUnitManagement;
 use App\Livewire\StudentBulkUpdate;
 use App\Livewire\StudentCategoryManagement;
 use App\Livewire\StudentDetail;
@@ -79,12 +111,45 @@ use App\Livewire\StudentManualPaymentEdit;
 use App\Livewire\StudentPaymentSettings;
 use App\Livewire\TuProspectiveStudentBiodata;
 use App\Livewire\TuStudentBiodata;
+use App\Livewire\WorkShiftManagement;
+use App\Models\AttendanceGroupDateRule;
+use App\Models\AttendanceGroupWorkSchedule;
+use App\Models\AttendanceLocation;
+use App\Models\Employee;
+use App\Models\EmployeeWorkSchedule;
 use App\Models\JemputanDriver;
+use App\Models\ScheduleTemplate;
+use App\Models\SchoolUnit;
+use App\Models\WorkShift;
+use App\Services\AttendanceRecapService;
+use App\Services\DailyAttendanceMonitoringService;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return view('welcome');
 });
+
+Route::controller(EmployeePwaAssetController::class)
+    ->prefix('pegawai')
+    ->name('employee.pwa.')
+    ->group(function (): void {
+        Route::get('/manifest.webmanifest', 'manifest')->name('manifest');
+        Route::get('/sw.js', 'serviceWorker')->name('service-worker');
+        Route::get('/offline.html', 'offline')->name('offline');
+        Route::get('/icons/{filename}', 'icon')
+            ->where('filename', 'icon-192\.png|icon-512\.png|icon-maskable-512\.png|apple-touch-icon\.png')
+            ->name('icon');
+    });
+
+Route::controller(EmployeeAuthenticatedSessionController::class)
+    ->prefix('pegawai')
+    ->name('employee.')
+    ->middleware(AddPrivateResponseHeaders::class)
+    ->group(function (): void {
+        Route::get('/', 'entry')->name('entry');
+        Route::get('/login', 'create')->name('login');
+        Route::post('/login', 'store')->name('login.store');
+    });
 
 Route::get('/ppdb/daftar', PpdbPublicRegistration::class)
     ->middleware(AddPrivateResponseHeaders::class, 'throttle:ppdb-public-register')
@@ -106,6 +171,125 @@ Route::get('/ppdb/documents/{ppdbDocument}/download', [PpdbDocumentController::c
 Route::get('/dashboard', Dashboard::class)
     ->middleware('auth')
     ->name('dashboard');
+
+Route::get('/pegawai/beranda', EmployeeHome::class)
+    ->middleware(['auth', 'can:access-employee-portal'])
+    ->name('employee.home');
+
+Route::middleware(['auth', 'can:access-employee-portal'])
+    ->prefix('pegawai')
+    ->name('employee.')
+    ->group(function (): void {
+        Route::get('/password/wajib-ganti', [PasswordController::class, 'changeRequired'])->name('password.change-required');
+        Route::get('/slip-gaji', EmployeePayslips::class)->middleware(AddPrivateResponseHeaders::class)->name('payslips.index');
+        Route::get('/slip-gaji/{payroll}', EmployeePayslipShow::class)->middleware(AddPrivateResponseHeaders::class)->name('payslips.show');
+        Route::get('/slip-gaji/{payroll}/pdf', EmployeePayrollSlipPdfController::class)->middleware(AddPrivateResponseHeaders::class)->name('payslips.pdf');
+        Route::get('/profil', [ProfileController::class, 'edit'])->name('profile.edit');
+        Route::patch('/profil', [ProfileController::class, 'update'])->name('profile.update');
+        Route::put('/password', [PasswordController::class, 'update'])->name('password.update');
+        Route::post('/logout', [EmployeeAuthenticatedSessionController::class, 'destroy'])->name('logout');
+    });
+
+Route::get('/kepegawaian/pegawai', EmployeeManagement::class)
+    ->middleware(['auth', 'can:viewAny,'.Employee::class])
+    ->name('employees.index');
+
+Route::get('/kepegawaian/pegawai/import', EmployeeImport::class)
+    ->middleware(['auth', 'can:import,'.Employee::class])
+    ->withoutMiddleware([RestrictTuUnitAccess::class, RestrictEmployeeAccess::class])
+    ->name('employees.import');
+
+Route::get('/kepegawaian/pegawai/bulk-update', EmployeeBulkUpdate::class)
+    ->middleware(['auth', 'can:bulkUpdate,'.Employee::class])
+    ->withoutMiddleware([RestrictTuUnitAccess::class, RestrictEmployeeAccess::class])
+    ->name('employees.bulk-update');
+
+Route::get('/kepegawaian/unit', SchoolUnitManagement::class)
+    ->middleware(['auth', 'can:viewAny,'.SchoolUnit::class])
+    ->name('school-units.index');
+
+Route::get('/kepegawaian/lokasi-absensi', AttendanceLocationManagement::class)
+    ->middleware(['auth', 'can:viewAny,'.AttendanceLocation::class])
+    ->name('attendance-locations.index');
+
+Route::get('/kepegawaian/monitoring-absensi', DailyAttendanceMonitoring::class)
+    ->middleware(['auth', 'can:'.DailyAttendanceMonitoringService::ABILITY, AddPrivateResponseHeaders::class])
+    ->name('daily-attendance-monitoring.index');
+
+Route::get('/kepegawaian/rekap-absensi', AttendanceRecap::class)
+    ->middleware(['auth', 'can:'.AttendanceRecapService::ABILITY, AddPrivateResponseHeaders::class])
+    ->name('attendance-recap.index');
+
+Route::get('/kepegawaian/laporan-absensi', AttendanceReport::class)
+    ->middleware(['auth', 'can:'.AttendanceRecapService::ABILITY, AddPrivateResponseHeaders::class])
+    ->name('attendance-report.index');
+
+Route::get('/kepegawaian/laporan-absensi/export', AttendanceReportExportController::class)
+    ->middleware(['auth', 'can:'.AttendanceRecapService::ABILITY, AddPrivateResponseHeaders::class])
+    ->name('attendance-report.export');
+
+Route::get('/kepegawaian/laporan-absensi/pdf', AttendanceReportPdfController::class)
+    ->middleware(['auth', 'can:'.AttendanceRecapService::ABILITY, AddPrivateResponseHeaders::class])
+    ->name('attendance-report.pdf');
+
+Route::get('/kepegawaian/pembersihan-foto-absensi', AttendanceSelfieMaintenance::class)
+    ->middleware(['auth', 'can:'.AttendanceSelfieMaintenance::ABILITY, AddPrivateResponseHeaders::class])
+    ->name('attendance-selfie-maintenance.index');
+
+Route::get('/kepegawaian/monitoring-absensi/selfie/{attendance}/{type}', AttendanceSelfieController::class)
+    ->middleware(['auth', 'can:'.DailyAttendanceMonitoringService::ABILITY, AddPrivateResponseHeaders::class])
+    ->whereNumber('attendance')
+    ->whereIn('type', ['check-in', 'check-out'])
+    ->name('daily-attendance-monitoring.selfie');
+
+Route::get('/kepegawaian/jadwal', EmployeeWorkScheduleManagement::class)
+    ->middleware(['auth', 'can:viewAny,'.EmployeeWorkSchedule::class])
+    ->name('employee-schedules.index');
+
+Route::get('/kepegawaian/pengaturan-jam-kerja', AttendanceGroupWorkScheduleManagement::class)
+    ->middleware(['auth', 'can:viewAny,'.AttendanceGroupWorkSchedule::class])
+    ->name('attendance-group-work-schedules.index');
+
+Route::get('/kepegawaian/kalender-bersama', AttendanceGroupCalendarManagement::class)
+    ->middleware(['auth', 'can:viewAny,'.AttendanceGroupDateRule::class])
+    ->name('attendance-group-calendar.index');
+
+Route::get('/kepegawaian/shift', WorkShiftManagement::class)
+    ->middleware(['auth', 'can:viewAny,'.WorkShift::class])
+    ->name('work-shifts.index');
+
+Route::get('/kepegawaian/template-jadwal', ScheduleTemplateManagement::class)
+    ->middleware(['auth', 'can:viewAny,'.ScheduleTemplate::class])
+    ->name('schedule-templates.index');
+
+Route::get('/kepegawaian/terapkan-jadwal', BulkScheduleAssignmentManagement::class)
+    ->middleware(['auth', 'can:manage,'.EmployeeWorkSchedule::class])
+    ->name('bulk-schedule-assignments.index');
+
+Route::get('/penggajian/komponen-gaji', PayrollComponentManagement::class)
+    ->middleware(['auth', 'can:manage-payroll'])
+    ->name('payroll-components.index');
+
+Route::get('/penggajian/konfigurasi-pegawai', PayrollEmployeeConfiguration::class)
+    ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])
+    ->name('payroll-employee-configuration.index');
+
+Route::get('/penggajian/bulanan', MonthlyPayrollManagement::class)
+    ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])
+    ->name('monthly-payroll.index');
+
+Route::get('/penggajian/bulanan/{payroll}/slip-gaji.pdf', PayrollSlipPdfController::class)
+    ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])
+    ->whereNumber('payroll')
+    ->name('monthly-payroll.slip-pdf');
+
+Route::get('/penggajian/input-data', PayrollQuantityInput::class)
+    ->middleware(['auth', 'can:input-payroll-quantity', AddPrivateResponseHeaders::class])
+    ->name('payroll-quantity-input.index');
+
+Route::get('/penggajian/fix-gaji/{payroll}', PayrollFix::class)
+    ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])
+    ->name('payroll-fix.edit');
 
 Route::view('/tu/access-pending', 'auth.tu-access-pending')
     ->middleware('auth')

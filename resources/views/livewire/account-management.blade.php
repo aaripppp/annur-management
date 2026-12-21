@@ -124,17 +124,21 @@
                             </td>
                             <td class="py-4 px-6 text-right">
                                 <div class="flex items-center justify-end gap-2">
-                                    <button wire:click="edit({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-lg transition-colors" title="Edit">
-                                        <span class="material-symbols-outlined text-[20px]">edit</span>
-                                    </button>
-                                    @if ($user->is_active)
-                                        <button wire:click="toggleStatus({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-lg transition-colors" title="Nonaktifkan">
-                                            <span class="material-symbols-outlined text-[20px]">block</span>
-                                        </button>
+                                    @if ($user->isEmployee())
+                                        <span class="text-label-sm text-on-surface-variant">Kelola di Master Pegawai</span>
                                     @else
-                                        <button wire:click="toggleStatus({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-lg transition-colors" title="Aktifkan">
-                                            <span class="material-symbols-outlined text-[20px]">play_circle</span>
+                                        <button wire:click="edit({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-lg transition-colors" title="Edit">
+                                            <span class="material-symbols-outlined text-[20px]">edit</span>
                                         </button>
+                                        @if ($user->is_active)
+                                            <button wire:click="toggleStatus({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-lg transition-colors" title="Nonaktifkan">
+                                                <span class="material-symbols-outlined text-[20px]">block</span>
+                                            </button>
+                                        @else
+                                            <button wire:click="toggleStatus({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-lg transition-colors" title="Aktifkan">
+                                                <span class="material-symbols-outlined text-[20px]">play_circle</span>
+                                            </button>
+                                        @endif
                                     @endif
                                 </div>
                             </td>
@@ -182,17 +186,21 @@
                         {{ $user->roleLabel() }}
                     </span>
                     <div class="flex items-center gap-1">
-                        <button wire:click="edit({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-lg transition-colors" title="Edit">
-                            <span class="material-symbols-outlined text-[20px]">edit</span>
-                        </button>
-                        @if ($user->is_active)
-                            <button wire:click="toggleStatus({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-lg transition-colors" title="Nonaktifkan">
-                                <span class="material-symbols-outlined text-[20px]">block</span>
-                            </button>
+                        @if ($user->isEmployee())
+                            <span class="text-label-sm text-on-surface-variant">Master Pegawai</span>
                         @else
-                            <button wire:click="toggleStatus({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-lg transition-colors" title="Aktifkan">
-                                <span class="material-symbols-outlined text-[20px]">play_circle</span>
+                            <button wire:click="edit({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-lg transition-colors" title="Edit">
+                                <span class="material-symbols-outlined text-[20px]">edit</span>
                             </button>
+                            @if ($user->is_active)
+                                <button wire:click="toggleStatus({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-lg transition-colors" title="Nonaktifkan">
+                                    <span class="material-symbols-outlined text-[20px]">block</span>
+                                </button>
+                            @else
+                                <button wire:click="toggleStatus({{ $user->id }})" class="p-2 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-lg transition-colors" title="Aktifkan">
+                                    <span class="material-symbols-outlined text-[20px]">play_circle</span>
+                                </button>
+                            @endif
                         @endif
                     </div>
                 </div>
@@ -263,6 +271,8 @@
                                     <option value="{{ \App\Models\User::ROLE_ADMIN }}">Admin</option>
                                     <option value="{{ \App\Models\User::ROLE_SUPER_ADMIN }}">Super Admin</option>
                                     <option value="{{ \App\Models\User::ROLE_TU_UNIT }}">TU Unit</option>
+                                    <option value="{{ \App\Models\User::ROLE_ADMIN_KEPEGAWAIAN }}">Admin Kepegawaian</option>
+                                    <option value="{{ \App\Models\User::ROLE_ADMIN_PAYROLL }}">Admin Payroll</option>
                                 </select>
                                 @error('role') <span class="text-error text-body-sm mt-1">{{ $message }}</span> @enderror
                             </div>

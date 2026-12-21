@@ -13,7 +13,7 @@ use App\Services\PpdbBiodataRecapQuery;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
-function recapAcademicYear(string $year): AcademicYear
+function ppdbBiodataRecapAcademicYear(string $year): AcademicYear
 {
     [$start, $end] = explode('/', $year);
 
@@ -50,8 +50,8 @@ function recapGroupIds(PpdbBiodataRecapQuery $query, AcademicYear $year, SchoolL
 
 beforeEach(function () {
     $this->query = app(PpdbBiodataRecapQuery::class);
-    $this->year = recapAcademicYear('2030/2031');
-    $this->otherYear = recapAcademicYear('2031/2032');
+    $this->year = ppdbBiodataRecapAcademicYear('2030/2031');
+    $this->otherYear = ppdbBiodataRecapAcademicYear('2031/2032');
     $this->smpClass = SchoolClass::factory()->create(['level' => 8]);
     $this->sdClass = SchoolClass::factory()->create(['level' => 5]);
 });

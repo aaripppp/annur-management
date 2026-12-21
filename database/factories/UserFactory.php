@@ -46,4 +46,24 @@ class UserFactory extends Factory
             'email_verified_at' => null,
         ]);
     }
+
+    /**
+     * Indicate that the user is an Admin Kepegawaian.
+     */
+    public function adminKepegawaian(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'role' => User::ROLE_ADMIN_KEPEGAWAIAN,
+        ]);
+    }
+
+    /**
+     * Indicate that the user is an Admin Payroll.
+     */
+    public function adminPayroll(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'role' => User::ROLE_ADMIN_PAYROLL,
+        ]);
+    }
 }

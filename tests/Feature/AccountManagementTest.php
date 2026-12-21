@@ -462,7 +462,7 @@ it('allows a Super Admin to self-downgrade only when another active Super Admin 
 |--------------------------------------------------------------------------
 */
 
-it('blocks login for an inactive account with a friendly message', function () {
+it('blocks login for an inactive account with a generic message', function () {
     $user = accountManagementUser(User::ROLE_ADMIN, ['is_active' => false]);
 
     $response = $this->from('/login')->post('/login', [
@@ -471,7 +471,7 @@ it('blocks login for an inactive account with a friendly message', function () {
     ]);
 
     $response->assertSessionHasErrors(['email']);
-    expect(session('errors')->first('email'))->toContain('Akun Anda sedang dinonaktifkan. Hubungi administrator.');
+    expect(session('errors')->first('email'))->toBe(trans('auth.failed'));
     $this->assertGuest();
 });
 

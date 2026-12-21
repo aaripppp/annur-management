@@ -8,7 +8,7 @@
     <link rel="icon" type="image/png" href="{{ asset('images/annur_logo2.png') }}">
     <link rel="shortcut icon" type="image/png" href="{{ asset('images/annur_logo2.png') }}">
 
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite(['resources/css/app.css', 'resources/js/app.js', 'resources/js/alpine.js'])
 
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:FILL@0..1" rel="stylesheet">
@@ -93,14 +93,14 @@
                 @csrf
 
 
-                <!-- Email -->
+                <!-- Email / NIP -->
                 <div class="space-y-2">
 
                     <label
                         for="email"
                         class="block text-sm font-medium text-slate-900"
                     >
-                        Email / Username
+                        Email / NIP
                     </label>
 
                     <div class="relative">
@@ -114,9 +114,9 @@
                         <input
                             id="email"
                             name="email"
-                            type="email"
+                            type="text"
                             value="{{ old('email') }}"
-                            placeholder="admin@sekolah.edu"
+                            placeholder="Masukkan email atau NIP"
                             required
                             autofocus
                             autocomplete="username"
@@ -289,10 +289,6 @@
         </div>
 
     </footer>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', () => window.Alpine?.start());
-    </script>
 
 </body>
 </html>

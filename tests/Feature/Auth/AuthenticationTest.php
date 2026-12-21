@@ -20,7 +20,8 @@ test('login screen can be rendered', function () {
         ->assertSeeHtml('rel="icon" type="image/png"')
         ->assertSeeHtml('rel="shortcut icon" type="image/png"')
         ->assertDontSee('EduPay Admin')
-        ->assertSee('window.Alpine?.start()', false);
+        ->assertSee('resources/js/alpine.js', false)
+        ->assertDontSee('window.Alpine?.start()', false);
 });
 
 test('authenticated application layout uses Annur branding', function () {
@@ -33,7 +34,22 @@ test('authenticated application layout uses Annur branding', function () {
         ->assertSee(asset('images/annur_logo2.png'), false)
         ->assertSeeHtml('rel="icon" type="image/png"')
         ->assertSeeHtml('rel="shortcut icon" type="image/png"')
+        ->assertSee('resources/js/app.js', false)
+        ->assertDontSee('resources/js/alpine.js', false)
         ->assertDontSee('EduPay Admin');
+});
+
+test('javascript entries keep Alpine ownership separate between Livewire and login pages', function () {
+    $applicationScript = file_get_contents(resource_path('js/app.js'));
+    $standaloneAlpineScript = file_get_contents(resource_path('js/alpine.js'));
+
+    expect($applicationScript)
+        ->not->toContain("from 'alpinejs'")
+        ->not->toContain('window.Alpine')
+        ->and($standaloneAlpineScript)
+        ->toContain("import Alpine from 'alpinejs'")
+        ->toContain('window.Alpine = Alpine')
+        ->toContain('Alpine.start()');
 });
 
 test('default public favicon uses the Annur icon asset', function () {

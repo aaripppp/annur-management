@@ -1,3 +1,8 @@
+@php
+    $isStaffingActive = ($isStaffingActive ?? false) || request()->routeIs('employees.*', 'school-units.*', 'attendance-locations.*', 'daily-attendance-monitoring.*', 'attendance-recap.*', 'attendance-report.*', 'attendance-selfie-maintenance.*', 'employee-schedules.*', 'attendance-group-work-schedules.*', 'attendance-group-calendar.*', 'work-shifts.*', 'schedule-templates.*', 'bulk-schedule-assignments.*');
+    $isPayrollActive = ($isPayrollActive ?? false) || request()->routeIs('payroll-components.*', 'payroll-employee-configuration.*', 'monthly-payroll.*', 'payroll-fix.*', 'payroll-quantity-input.*');
+@endphp
+
 <!-- Sidebar header -->
 <div class="flex items-center gap-3 mb-5 px-2">
     <img src="{{ asset('images/annur_logo2.png') }}" alt="Annur" class="h-11 w-auto max-w-12 object-contain shrink-0">
@@ -6,13 +11,28 @@
         <p class="text-body-sm font-body-sm text-on-primary-container">Management System</p>
         @if (auth()->user()->isTuUnit())
             <p class="text-label-sm font-label-sm text-on-primary-container">TU Unit {{ auth()->user()->school_level?->value ?? '-' }}</p>
+        @elseif (auth()->user()->isEmployee())
+            <p class="text-label-sm font-label-sm text-on-primary-container">Portal Pegawai</p>
+        @elseif (auth()->user()->isAdminKepegawaian())
+            <p class="text-label-sm font-label-sm text-on-primary-container">Admin Kepegawaian</p>
+        @elseif (auth()->user()->isAdminPayroll())
+            <p class="text-label-sm font-label-sm text-on-primary-container">Admin Payroll</p>
         @endif
     </div>
 </div>
 
 <!-- Main Nav -->
 <nav class="flex-1 flex flex-col gap-1 overflow-y-auto" x-data="sidebarScrollPosition()" @scroll.passive="onScroll()">
-    @if (auth()->user()->isTuUnit())
+    @if (auth()->user()->isEmployee())
+        <a class="{{ request()->routeIs('employee.home') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200" href="{{ route('employee.home') }}">
+            <span class="material-symbols-outlined" data-icon="home">home</span>
+            Beranda Pegawai
+        </a>
+        <a class="{{ request()->routeIs('employee.profile.*', 'profile.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200" href="{{ route('employee.profile.edit') }}">
+            <span class="material-symbols-outlined" data-icon="person">person</span>
+            Profil Saya
+        </a>
+    @elseif (auth()->user()->isTuUnit())
         @php
             $isTuStudentDataActive = request()->routeIs(
                 'siswa.index',
@@ -61,6 +81,184 @@
                 </a>
             </div>
         </div>
+        <div class="mt-1 flex flex-col gap-1" x-data="sidebarMenu('staffing', @json($isStaffingActive))">
+            <button type="button" id="nav-staffing-toggle" aria-controls="nav-staffing-panel" :aria-expanded="staffingOpen ? 'true' : 'false'" @click="toggle()" class="w-full text-left {{ $isStaffingActive ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center justify-between gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200">
+                <span class="flex items-center gap-3"><span class="material-symbols-outlined" data-icon="badge">badge</span><span>Kepegawaian</span></span>
+                <span class="material-symbols-outlined text-[20px] transition-transform duration-200" :class="staffingOpen ? 'rotate-180' : ''" data-icon="expand_more">expand_more</span>
+            </button>
+            <div id="nav-staffing-panel" role="region" aria-labelledby="nav-staffing-toggle" class="ml-4 flex flex-col gap-1 border-l-2 border-on-primary-fixed-variant/50 pl-3" x-show="staffingOpen" x-transition>
+                <a class="{{ request()->routeIs('daily-attendance-monitoring.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('daily-attendance-monitoring.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="fact_check">fact_check</span>
+                    <span>Monitoring Absensi</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-recap.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-recap.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_view_month">calendar_view_month</span>
+                    <span>Rekap Absensi</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-report.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-report.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="assessment">assessment</span>
+                    <span>Laporan Absensi</span>
+                </a>
+            </div>
+        </div>
+        @can('input-payroll-quantity')
+            <div class="mt-1 flex flex-col gap-1" x-data="sidebarMenu('payroll', @json($isPayrollActive))">
+                <button type="button" id="nav-payroll-toggle" aria-controls="nav-payroll-panel" :aria-expanded="payrollOpen ? 'true' : 'false'" @click="toggle()" class="w-full text-left {{ $isPayrollActive ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center justify-between gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200">
+                    <span class="flex items-center gap-3"><span class="material-symbols-outlined" data-icon="payments">payments</span><span>Penggajian</span></span>
+                    <span class="material-symbols-outlined text-[20px] transition-transform duration-200" :class="payrollOpen ? 'rotate-180' : ''" data-icon="expand_more">expand_more</span>
+                </button>
+                <div id="nav-payroll-panel" role="region" aria-labelledby="nav-payroll-toggle" class="ml-4 flex flex-col gap-1 border-l-2 border-on-primary-fixed-variant/50 pl-3" x-show="payrollOpen" x-transition>
+                    <a class="{{ request()->routeIs('payroll-quantity-input.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-quantity-input.index') }}">
+                        <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="edit_note">edit_note</span>
+                        <span>Input Data Payroll</span>
+                    </a>
+                </div>
+            </div>
+        @endcan
+    @elseif (auth()->user()->isAdminKepegawaian())
+        <!-- Kepegawaian -->
+        <div class="flex flex-col gap-1" x-data="sidebarMenu('staffing', @json($isStaffingActive))">
+            <button
+                type="button"
+                id="nav-staffing-toggle"
+                aria-controls="nav-staffing-panel"
+                :aria-expanded="staffingOpen ? 'true' : 'false'"
+                @click="toggle()"
+                class="w-full text-left {{ $isStaffingActive ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center justify-between gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200"
+            >
+                <span class="flex items-center gap-3">
+                    <span class="material-symbols-outlined" data-icon="badge">badge</span>
+                    <span>Kepegawaian</span>
+                </span>
+                <span class="material-symbols-outlined text-[20px] transition-transform duration-200" :class="staffingOpen ? 'rotate-180' : ''" data-icon="expand_more">expand_more</span>
+            </button>
+            <div id="nav-staffing-panel" role="region" aria-labelledby="nav-staffing-toggle" class="ml-4 pl-3 border-l-2 border-on-primary-fixed-variant/50 flex flex-col gap-1" x-show="staffingOpen" x-transition>
+                <a class="{{ request()->routeIs('employees.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('employees.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="group">group</span>
+                    <span>Data Pegawai</span>
+                </a>
+                <a class="{{ request()->routeIs('school-units.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('school-units.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="apartment">apartment</span>
+                    <span>Unit Sekolah</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-locations.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-locations.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="location_on">location_on</span>
+                    <span>Lokasi Absensi</span>
+                </a>
+                <a class="{{ request()->routeIs('daily-attendance-monitoring.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('daily-attendance-monitoring.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="fact_check">fact_check</span>
+                    <span>Monitoring Absensi</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-recap.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-recap.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_view_month">calendar_view_month</span>
+                    <span>Rekap Absensi</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-report.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-report.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="assessment">assessment</span>
+                    <span>Laporan Absensi</span>
+                </a>
+                @can('manage-attendance-selfie-retention')
+                    <a class="{{ request()->routeIs('attendance-selfie-maintenance.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-selfie-maintenance.index') }}">
+                        <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="cleaning_services">cleaning_services</span>
+                        <span>Pembersihan Foto Absensi</span>
+                    </a>
+                @endcan
+                <a class="{{ request()->routeIs('employee-schedules.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('employee-schedules.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_month">calendar_month</span>
+                    <span>Jadwal Kerja</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-group-work-schedules.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-group-work-schedules.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="schedule">schedule</span>
+                    <span>Pengaturan Jam Kerja</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-group-calendar.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-group-calendar.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="event_available">event_available</span>
+                    <span>Kalender Bersama</span>
+                </a>
+                <a class="{{ request()->routeIs('work-shifts.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('work-shifts.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="schedule">schedule</span>
+                    <span>Master Shift</span>
+                </a>
+                <a class="{{ request()->routeIs('schedule-templates.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('schedule-templates.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="event_repeat">event_repeat</span>
+                    <span>Template Jadwal</span>
+                </a>
+                <a class="{{ request()->routeIs('bulk-schedule-assignments.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('bulk-schedule-assignments.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="group_add">group_add</span>
+                    <span>Terapkan Jadwal Massal</span>
+                </a>
+            </div>
+        </div>
+    @elseif (auth()->user()->isAdminPayroll())
+        <!-- Absensi -->
+        <div class="flex flex-col gap-1" x-data="sidebarMenu('staffing', @json($isStaffingActive))">
+            <button
+                type="button"
+                id="nav-staffing-toggle"
+                aria-controls="nav-staffing-panel"
+                :aria-expanded="staffingOpen ? 'true' : 'false'"
+                @click="toggle()"
+                class="w-full text-left {{ $isStaffingActive ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center justify-between gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200"
+            >
+                <span class="flex items-center gap-3">
+                    <span class="material-symbols-outlined" data-icon="badge">badge</span>
+                    <span>Absensi</span>
+                </span>
+                <span class="material-symbols-outlined text-[20px] transition-transform duration-200" :class="staffingOpen ? 'rotate-180' : ''" data-icon="expand_more">expand_more</span>
+            </button>
+            <div id="nav-staffing-panel" role="region" aria-labelledby="nav-staffing-toggle" class="ml-4 pl-3 border-l-2 border-on-primary-fixed-variant/50 flex flex-col gap-1" x-show="staffingOpen" x-transition>
+                <a class="{{ request()->routeIs('daily-attendance-monitoring.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('daily-attendance-monitoring.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="fact_check">fact_check</span>
+                    <span>Monitoring Absensi</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-recap.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-recap.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_view_month">calendar_view_month</span>
+                    <span>Rekap Absensi</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-report.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-report.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="assessment">assessment</span>
+                    <span>Laporan Absensi</span>
+                </a>
+            </div>
+        </div>
+
+        @can('manage-payroll')
+            <!-- Penggajian -->
+            <div class="mt-1 flex flex-col gap-1" x-data="sidebarMenu('payroll', @json($isPayrollActive))">
+                <button
+                    type="button"
+                    id="nav-payroll-toggle"
+                    aria-controls="nav-payroll-panel"
+                    :aria-expanded="payrollOpen ? 'true' : 'false'"
+                    @click="toggle()"
+                    class="w-full text-left {{ $isPayrollActive ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center justify-between gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200"
+                >
+                    <span class="flex items-center gap-3">
+                        <span class="material-symbols-outlined" data-icon="payments">payments</span>
+                        <span>Penggajian</span>
+                    </span>
+                    <span class="material-symbols-outlined text-[20px] transition-transform duration-200" :class="payrollOpen ? 'rotate-180' : ''" data-icon="expand_more">expand_more</span>
+                </button>
+                <div id="nav-payroll-panel" role="region" aria-labelledby="nav-payroll-toggle" class="ml-4 pl-3 border-l-2 border-on-primary-fixed-variant/50 flex flex-col gap-1" x-show="payrollOpen" x-transition>
+                    <a class="{{ request()->routeIs('payroll-components.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-components.index') }}">
+                        <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="tune">tune</span>
+                        <span>Master Komponen Gaji</span>
+                    </a>
+                    <a class="{{ request()->routeIs('payroll-employee-configuration.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-employee-configuration.index') }}">
+                        <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="badge">badge</span>
+                        <span>Konfigurasi Payroll Pegawai</span>
+                    </a>
+                    <a class="{{ request()->routeIs('payroll-quantity-input.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-quantity-input.index') }}">
+                        <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="edit_note">edit_note</span>
+                        <span>Input Data Payroll</span>
+                    </a>
+                    <a class="{{ request()->routeIs('monthly-payroll.*', 'payroll-fix.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('monthly-payroll.index') }}">
+                        <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_month">calendar_month</span>
+                        <span>Penggajian Bulanan</span>
+                    </a>
+                </div>
+            </div>
+        @endcan
     @else
     <a class="{{ request()->routeIs('dashboard') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200" href="{{ route('dashboard') }}">
         <span class="material-symbols-outlined" data-icon="dashboard">dashboard</span>
@@ -230,12 +428,120 @@
             </a>
         </div>
     </div>
+
+    <!-- Kepegawaian -->
+    <div class="flex flex-col gap-1" x-data="sidebarMenu('staffing', @json($isStaffingActive))">
+        <button
+            type="button"
+            id="nav-staffing-toggle"
+            aria-controls="nav-staffing-panel"
+            :aria-expanded="staffingOpen ? 'true' : 'false'"
+            @click="toggle()"
+            class="w-full text-left {{ $isStaffingActive ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center justify-between gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200"
+        >
+            <span class="flex items-center gap-3">
+                <span class="material-symbols-outlined" data-icon="badge">badge</span>
+                <span>Kepegawaian</span>
+            </span>
+            <span class="material-symbols-outlined text-[20px] transition-transform duration-200" :class="staffingOpen ? 'rotate-180' : ''" data-icon="expand_more">expand_more</span>
+        </button>
+        <div id="nav-staffing-panel" role="region" aria-labelledby="nav-staffing-toggle" class="ml-4 pl-3 border-l-2 border-on-primary-fixed-variant/50 flex flex-col gap-1" x-show="staffingOpen" x-transition>
+            <a class="{{ request()->routeIs('employees.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('employees.index') }}">
+                <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="group">group</span>
+                <span>Data Pegawai</span>
+            </a>
+            <a class="{{ request()->routeIs('school-units.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('school-units.index') }}">
+                <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="apartment">apartment</span>
+                <span>Unit Sekolah</span>
+            </a>
+            @if (auth()->user()->isSuperAdmin())
+                <a class="{{ request()->routeIs('attendance-locations.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-locations.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="location_on">location_on</span>
+                    <span>Lokasi Absensi</span>
+                </a>
+            @endif
+            @can('view-daily-attendance-monitoring')
+                <a class="{{ request()->routeIs('daily-attendance-monitoring.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('daily-attendance-monitoring.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="fact_check">fact_check</span>
+                    <span>Monitoring Absensi</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-recap.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-recap.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_view_month">calendar_view_month</span>
+                    <span>Rekap Absensi</span>
+                </a>
+                <a class="{{ request()->routeIs('attendance-report.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-report.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="assessment">assessment</span>
+                    <span>Laporan Absensi</span>
+                </a>
+            @endcan
+            @can('manage-attendance-selfie-retention')
+                <a class="{{ request()->routeIs('attendance-selfie-maintenance.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-selfie-maintenance.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="cleaning_services">cleaning_services</span>
+                    <span>Pembersihan Foto Absensi</span>
+                </a>
+            @endcan
+            <a class="{{ request()->routeIs('employee-schedules.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('employee-schedules.index') }}">
+                <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_month">calendar_month</span>
+                <span>Jadwal Kerja</span>
+            </a>
+            <a class="{{ request()->routeIs('attendance-group-work-schedules.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-group-work-schedules.index') }}">
+                <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="schedule">schedule</span>
+                <span>Pengaturan Jam Kerja</span>
+            </a>
+            <a class="{{ request()->routeIs('attendance-group-calendar.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('attendance-group-calendar.index') }}">
+                <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="event_available">event_available</span>
+                <span>Kalender Bersama</span>
+            </a>
+            <a class="{{ request()->routeIs('work-shifts.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('work-shifts.index') }}">
+                <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="schedule">schedule</span>
+                <span>Master Shift</span>
+            </a>
+        </div>
+    </div>
+
+    @can('manage-payroll')
+        <!-- Penggajian -->
+        <div class="mt-1 flex flex-col gap-1" x-data="sidebarMenu('payroll', @json($isPayrollActive))">
+            <button
+                type="button"
+                id="nav-payroll-toggle"
+                aria-controls="nav-payroll-panel"
+                :aria-expanded="payrollOpen ? 'true' : 'false'"
+                @click="toggle()"
+                class="w-full text-left {{ $isPayrollActive ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} rounded-lg flex items-center justify-between gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200"
+            >
+                <span class="flex items-center gap-3">
+                    <span class="material-symbols-outlined" data-icon="payments">payments</span>
+                    <span>Penggajian</span>
+                </span>
+                <span class="material-symbols-outlined text-[20px] transition-transform duration-200" :class="payrollOpen ? 'rotate-180' : ''" data-icon="expand_more">expand_more</span>
+            </button>
+            <div id="nav-payroll-panel" role="region" aria-labelledby="nav-payroll-toggle" class="ml-4 pl-3 border-l-2 border-on-primary-fixed-variant/50 flex flex-col gap-1" x-show="payrollOpen" x-transition>
+                <a class="{{ request()->routeIs('payroll-components.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-components.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="tune">tune</span>
+                    <span>Master Komponen Gaji</span>
+                </a>
+                <a class="{{ request()->routeIs('payroll-employee-configuration.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-employee-configuration.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="badge">badge</span>
+                    <span>Konfigurasi Payroll Pegawai</span>
+                </a>
+                <a class="{{ request()->routeIs('payroll-quantity-input.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-quantity-input.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="edit_note">edit_note</span>
+                    <span>Input Data Payroll</span>
+                </a>
+                <a class="{{ request()->routeIs('monthly-payroll.*', 'payroll-fix.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('monthly-payroll.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="calendar_month">calendar_month</span>
+                    <span>Penggajian Bulanan</span>
+                </a>
+            </div>
+        </div>
+    @endcan
     @endif
 </nav>
 
 <!-- Footer Nav -->
 <div class="mt-auto pt-3 border-t border-on-primary-fixed-variant flex flex-col gap-1">
-    @unless (auth()->user()->isTuUnit())
+    @if (! auth()->user()->isTuUnit() && ! auth()->user()->isEmployee() && ! auth()->user()->isAdminKepegawaian() && ! auth()->user()->isAdminPayroll())
         <a class="text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary rounded-lg flex items-center gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200" href="#">
             <span class="material-symbols-outlined" data-icon="settings">settings</span>
             Pengaturan
@@ -246,8 +552,8 @@
                 Manajemen Akun
             </a>
         @endif
-    @endunless
-    <form method="POST" action="{{ route('logout') }}">
+    @endif
+    <form method="POST" action="{{ route(auth()->user()->isEmployee() ? 'employee.logout' : 'logout') }}">
         @csrf
         <button type="submit" class="w-full text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary rounded-lg flex items-center gap-3 px-3 py-2 scale-95 active:scale-90 transition-transform transition-colors duration-200 cursor-pointer">
             <span class="material-symbols-outlined" data-icon="logout">logout</span>

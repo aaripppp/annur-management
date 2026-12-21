@@ -1,5 +1,3 @@
-import Alpine from 'alpinejs';
-window.Alpine = Alpine;
 import { createPpdbBiodataAccordions } from './ppdb-biodata-accordions';
 
 const sidebarStorageKeys = {
@@ -7,6 +5,8 @@ const sidebarStorageKeys = {
     jemputan: 'sidebar.jemputan.open',
     daycare: 'sidebar.daycare.open',
     masterData: 'sidebar.masterData.open',
+    staffing: 'sidebar.staffing.open',
+    payroll: 'sidebar.payroll.open',
 };
 
 function clearSidebarState() {
@@ -91,6 +91,19 @@ window.sidebarDrawer = () => ({
             }
         });
     },
+});
+
+let annurDialogTrigger = null;
+
+window.captureAnnurDialogTrigger = (event) => {
+    annurDialogTrigger = event?.currentTarget ?? document.activeElement;
+};
+
+window.addEventListener('annur-restore-dialog-focus', () => {
+    window.requestAnimationFrame(() => {
+        annurDialogTrigger?.focus?.();
+        annurDialogTrigger = null;
+    });
 });
 
 const sidebarScrollStorageKey = 'sidebar.scrollTop';
@@ -361,3 +374,544 @@ window.ppdbDocumentPreview = () => ({
         }
     },
 });
+
+window.employeeProfileSheets = (initialSheet = null) => ({
+    activeSheet: initialSheet,
+    trigger: null,
+    previousOverflow: '',
+    init() {
+        if (this.activeSheet) {
+            this.lockScroll();
+            this.focusSheet();
+        }
+    },
+    open(sheet, event = null) {
+        this.trigger = event?.currentTarget ?? document.activeElement;
+        this.activeSheet = sheet;
+        this.lockScroll();
+        this.focusSheet();
+    },
+    close() {
+        if (!this.activeSheet) {
+            return;
+        }
+
+        this.activeSheet = null;
+        document.documentElement.style.overflow = this.previousOverflow;
+        this.$nextTick(() => {
+            this.trigger?.focus?.();
+            this.trigger = null;
+        });
+    },
+    lockScroll() {
+        this.previousOverflow = document.documentElement.style.overflow;
+        document.documentElement.style.overflow = 'hidden';
+    },
+    focusSheet() {
+        this.$nextTick(() => {
+            const activeDialog = this.$root.querySelector('[role="dialog"]:not([style*="display: none"])');
+            const target = activeDialog?.querySelector('[data-sheet-close], input, button, [href], [tabindex]:not([tabindex="-1"])');
+            target?.focus?.();
+        });
+    },
+    trapFocus(event) {
+        if (!this.activeSheet) {
+            return;
+        }
+
+        const activeDialog = this.$root.querySelector('[role="dialog"]:not([style*="display: none"])');
+        const focusable = [...(activeDialog?.querySelectorAll(
+            'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ) ?? [])].filter((element) => element.offsetParent !== null);
+
+        if (focusable.length === 0) {
+            event.preventDefault();
+
+            return;
+        }
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    },
+    destroy() {
+        if (this.activeSheet) {
+            document.documentElement.style.overflow = this.previousOverflow;
+        }
+    },
+});
+
+window.employeeRealtimeClock = (initialServerNow, timeZone = 'Asia/Jakarta') => ({
+    initialServerNow,
+    timeZone,
+    synchronizedServerNow: null,
+    serverEpochMs: null,
+    clientEpochMs: null,
+    intervalId: null,
+    visibilityHandler: null,
+    pageShowHandler: null,
+    timeFormatter: null,
+    dateFormatter: null,
+    hours: '--',
+    minutes: '--',
+    seconds: '--',
+    dateLabel: '',
+    isDaytime: true,
+    init() {
+        this.timeFormatter = new Intl.DateTimeFormat('id-ID', {
+            timeZone: this.timeZone,
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23',
+        });
+        this.dateFormatter = new Intl.DateTimeFormat('id-ID', {
+            timeZone: this.timeZone,
+            weekday: 'long',
+            day: '2-digit',
+            month: 'long',
+            year: 'numeric',
+        });
+        this.synchronize(this.initialServerNow);
+        this.visibilityHandler = () => {
+            if (!document.hidden) {
+                this.tick();
+            }
+        };
+        this.pageShowHandler = () => this.tick();
+        document.addEventListener('visibilitychange', this.visibilityHandler);
+        window.addEventListener('pageshow', this.pageShowHandler);
+    },
+    synchronize(serverNow) {
+        if (serverNow === this.synchronizedServerNow) {
+            return;
+        }
+
+        this.stop();
+        this.synchronizedServerNow = serverNow;
+
+        const parsedEpochMs = typeof serverNow === 'string' ? Date.parse(serverNow) : Number.NaN;
+
+        if (!Number.isFinite(parsedEpochMs)) {
+            this.serverEpochMs = null;
+            this.clientEpochMs = null;
+            this.hours = '--';
+            this.minutes = '--';
+            this.seconds = '--';
+            this.dateLabel = '';
+
+            return;
+        }
+
+        this.serverEpochMs = parsedEpochMs;
+        this.clientEpochMs = Date.now();
+        this.tick();
+        this.intervalId = window.setInterval(() => this.tick(), 1000);
+    },
+    tick() {
+        if (this.serverEpochMs === null || this.clientEpochMs === null) {
+            return;
+        }
+
+        const currentTime = new Date(this.serverEpochMs + (Date.now() - this.clientEpochMs));
+        const timeParts = this.timeFormatter.formatToParts(currentTime);
+        const part = (type) => timeParts.find((item) => item.type === type)?.value ?? '--';
+
+        this.hours = part('hour');
+        this.minutes = part('minute');
+        this.seconds = part('second');
+        this.isDaytime = Number(this.hours) >= 5 && Number(this.hours) < 18;
+
+        const formattedDate = this.dateFormatter.format(currentTime);
+        this.dateLabel = formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1);
+    },
+    stop() {
+        if (this.intervalId !== null) {
+            window.clearInterval(this.intervalId);
+            this.intervalId = null;
+        }
+    },
+    destroy() {
+        this.stop();
+
+        if (this.visibilityHandler) {
+            document.removeEventListener('visibilitychange', this.visibilityHandler);
+        }
+
+        if (this.pageShowHandler) {
+            window.removeEventListener('pageshow', this.pageShowHandler);
+        }
+    },
+});
+
+window.employeeAttendanceCapture = (maxSelfieSizeBytes = 1572864) => ({
+    open: false,
+    action: null,
+    stream: null,
+    photoBlob: null,
+    photoUrl: '',
+    cameraLoading: false,
+    busy: false,
+    uploadProgress: 0,
+    message: '',
+    locationMessage: '',
+    pageHideHandler: null,
+    visibilityHandler: null,
+    init() {
+        this.pageHideHandler = () => this.stopCamera();
+        this.visibilityHandler = () => {
+            if (document.hidden) {
+                this.stopCamera();
+            }
+        };
+        window.addEventListener('pagehide', this.pageHideHandler);
+        document.addEventListener('visibilitychange', this.visibilityHandler);
+    },
+    async openCapture(action) {
+        if (!['check_in', 'check_out'].includes(action) || this.busy) {
+            return;
+        }
+
+        this.action = action;
+        this.open = true;
+        this.message = '';
+        this.locationMessage = '';
+        this.clearPhoto();
+        document.documentElement.style.overflow = 'hidden';
+        await this.startCamera();
+    },
+    async startCamera() {
+        this.stopCamera();
+        this.cameraLoading = true;
+        this.message = '';
+
+        if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+            this.cameraLoading = false;
+            this.message = 'Kamera memerlukan HTTPS dan browser yang mendukung akses kamera.';
+
+            return;
+        }
+
+        try {
+            this.stream = await navigator.mediaDevices.getUserMedia({
+                video: {
+                    facingMode: { ideal: 'user' },
+                    width: { ideal: 960 },
+                    height: { ideal: 1280 },
+                },
+                audio: false,
+            });
+            this.$refs.video.srcObject = this.stream;
+            await this.$refs.video.play();
+        } catch (error) {
+            this.stopCamera();
+            this.message = error?.name === 'NotAllowedError'
+                ? 'Izin kamera ditolak. Izinkan kamera pada pengaturan browser lalu coba lagi.'
+                : 'Kamera depan tidak dapat dibuka. Pastikan kamera tidak sedang digunakan aplikasi lain.';
+        } finally {
+            this.cameraLoading = false;
+        }
+    },
+    async capturePhoto() {
+        const video = this.$refs.video;
+
+        if (!this.stream || !video?.videoWidth || !video?.videoHeight) {
+            this.message = 'Preview kamera belum siap. Tunggu sebentar lalu coba lagi.';
+
+            return;
+        }
+
+        const maxWidth = 960;
+        const scale = Math.min(1, maxWidth / video.videoWidth);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        const context = canvas.getContext('2d', { alpha: false });
+
+        if (!context) {
+            this.message = 'Foto gagal diproses oleh browser.';
+
+            return;
+        }
+
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+
+        if (!(blob instanceof Blob) || blob.size === 0) {
+            this.message = 'Selfie gagal dibuat. Silakan ulangi foto.';
+
+            return;
+        }
+
+        if (blob.size > maxSelfieSizeBytes) {
+            this.message = 'Ukuran selfie terlalu besar. Silakan ulangi foto dengan pencahayaan yang lebih baik.';
+
+            return;
+        }
+
+        this.clearPhoto();
+        this.photoBlob = blob;
+        this.photoUrl = URL.createObjectURL(blob);
+        this.stopCamera();
+        this.message = '';
+    },
+    async retakePhoto() {
+        if (this.busy) {
+            return;
+        }
+
+        this.clearPhoto();
+        await this.startCamera();
+    },
+    async confirmAttendance() {
+        if (this.busy || !(this.photoBlob instanceof Blob)) {
+            this.message = 'Ambil selfie terlebih dahulu sebelum konfirmasi.';
+
+            return;
+        }
+
+        this.busy = true;
+        this.uploadProgress = 0;
+        this.message = '';
+        this.locationMessage = 'Mengambil lokasi GPS terbaru…';
+
+        let submitStarted = false;
+
+        try {
+            const position = await this.getFreshPosition();
+            const { latitude, longitude, accuracy } = position.coords;
+
+            if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 100) {
+                throw new Error('GPS_ACCURACY');
+            }
+
+            this.locationMessage = `Lokasi ditemukan dengan akurasi ${Math.round(accuracy)} meter. Mengirim absensi…`;
+            const selfie = new File(
+                [this.photoBlob],
+                `attendance-${Date.now()}.jpg`,
+                { type: 'image/jpeg', lastModified: Date.now() },
+            );
+            try {
+                await this.uploadSelfie(selfie);
+            } catch (uploadError) {
+                this.message = 'Upload selfie gagal. Periksa koneksi dan ukuran foto, lalu coba kembali.';
+                this.locationMessage = '';
+
+                return;
+            }
+
+            submitStarted = true;
+            const result = await this.$wire.submitAttendance(
+                this.action,
+                latitude,
+                longitude,
+                accuracy,
+            );
+
+            if (result?.success === true) {
+                this.closeCapture();
+
+                return;
+            }
+
+            this.message = result?.message || 'Absensi ditolak oleh server. Periksa status terbaru sebelum mencoba lagi.';
+            this.locationMessage = '';
+        } catch (error) {
+            this.message = submitStarted
+                ? 'Koneksi terputus atau status permintaan belum diketahui. Status absensi telah dimuat ulang; periksa sebelum mencoba lagi.'
+                : this.browserErrorMessage(error);
+            this.locationMessage = '';
+
+            if (submitStarted) {
+                try {
+                    await this.$wire.refreshAttendanceOverview();
+                } catch (refreshError) {
+                    // The visible unknown-status message remains authoritative while offline.
+                }
+            }
+        } finally {
+            this.busy = false;
+            this.uploadProgress = 0;
+        }
+    },
+    getFreshPosition() {
+        return new Promise((resolve, reject) => {
+            if (!window.isSecureContext || !navigator.geolocation) {
+                reject(new Error('GPS_UNAVAILABLE'));
+
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    if (!Number.isFinite(position.timestamp) || Date.now() - position.timestamp > 30000) {
+                        reject(new Error('GPS_STALE'));
+
+                        return;
+                    }
+
+                    resolve(position);
+                },
+                reject,
+                {
+                    enableHighAccuracy: true,
+                    timeout: 15000,
+                    maximumAge: 0,
+                },
+            );
+        });
+    },
+    uploadSelfie(file) {
+        return new Promise((resolve, reject) => {
+            this.$wire.upload(
+                'selfie',
+                file,
+                resolve,
+                reject,
+                (event) => {
+                    this.uploadProgress = Number.isFinite(event?.detail?.progress)
+                        ? Math.round(event.detail.progress)
+                        : 0;
+                },
+            );
+        });
+    },
+    browserErrorMessage(error) {
+        if (error?.message === 'GPS_ACCURACY') {
+            return 'Akurasi GPS lebih dari 100 meter. Pindah ke area terbuka lalu coba lagi.';
+        }
+
+        if (error?.message === 'GPS_UNAVAILABLE') {
+            return 'GPS tidak tersedia. Gunakan HTTPS dan aktifkan layanan lokasi perangkat.';
+        }
+
+        if (error?.message === 'GPS_STALE') {
+            return 'Lokasi yang diterima sudah tidak fresh. Silakan konfirmasi kembali.';
+        }
+
+        if (error?.code === 1) {
+            return 'Izin lokasi ditolak. Izinkan lokasi pada pengaturan browser lalu coba lagi.';
+        }
+
+        if (error?.code === 2) {
+            return 'Posisi GPS tidak tersedia. Pastikan layanan lokasi aktif dan coba di area terbuka.';
+        }
+
+        if (error?.code === 3) {
+            return 'Pengambilan lokasi terlalu lama. Silakan coba lagi.';
+        }
+
+        return 'Koneksi terputus atau status permintaan belum diketahui. Status absensi telah dimuat ulang; periksa sebelum mencoba lagi.';
+    },
+    stopCamera() {
+        this.stream?.getTracks().forEach((track) => track.stop());
+        this.stream = null;
+
+        if (this.$refs.video) {
+            this.$refs.video.srcObject = null;
+        }
+    },
+    clearPhoto() {
+        if (this.photoUrl) {
+            URL.revokeObjectURL(this.photoUrl);
+        }
+
+        this.photoUrl = '';
+        this.photoBlob = null;
+    },
+    closeCapture() {
+        if (this.busy) {
+            return;
+        }
+
+        this.stopCamera();
+        this.clearPhoto();
+        this.open = false;
+        this.action = null;
+        this.message = '';
+        this.locationMessage = '';
+        document.documentElement.style.overflow = '';
+        this.$wire.clearSelfie();
+    },
+    destroy() {
+        this.stopCamera();
+        this.clearPhoto();
+        document.documentElement.style.overflow = '';
+        window.removeEventListener('pagehide', this.pageHideHandler);
+        document.removeEventListener('visibilitychange', this.visibilityHandler);
+    },
+});
+
+function initializeEmployeePwa() {
+    const marker = document.querySelector('meta[name="employee-pwa"]');
+
+    if (!marker) {
+        return;
+    }
+
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+        || window.navigator.standalone === true;
+    const installButton = document.getElementById('pwa-install-button');
+    const iosGuide = document.getElementById('pwa-ios-guide');
+    const isIos = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+    let deferredInstallPrompt = null;
+
+    if (isIos && !isStandalone && iosGuide) {
+        iosGuide.hidden = false;
+    }
+
+    window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+
+        if (!isStandalone && installButton) {
+            installButton.hidden = false;
+        }
+    });
+
+    installButton?.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) {
+            return;
+        }
+
+        installButton.disabled = true;
+        await deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        installButton.hidden = true;
+        installButton.disabled = false;
+    });
+
+    window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+
+        if (installButton) {
+            installButton.hidden = true;
+        }
+
+        if (iosGuide) {
+            iosGuide.hidden = true;
+        }
+    });
+
+    const serviceWorkerUrl = document.querySelector('meta[name="employee-pwa-service-worker"]')?.content;
+
+    if ('serviceWorker' in navigator && window.isSecureContext && serviceWorkerUrl) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register(serviceWorkerUrl, { scope: '/pegawai/' }).catch(() => {
+                // The portal remains fully network-based if registration is unavailable.
+            });
+        });
+    }
+}
+
+if (typeof document !== 'undefined') {
+    initializeEmployeePwa();
+}
