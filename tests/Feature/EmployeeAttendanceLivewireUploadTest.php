@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\EmployeeHome;
 use App\Models\Employee;
 use App\Models\EmployeeAttendance;
 use App\Models\User;
@@ -7,6 +8,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Livewire\Livewire;
 
 beforeEach(function () {
     Date::setTestNow('2026-12-02 08:00:00');
@@ -68,13 +70,49 @@ it('rejects an employee upload without a valid signature before storing the file
         ->and(EmployeeAttendance::query()->count())->toBe(0);
 });
 
-it('rejects a signed upload request without an authenticated actor', function () {
+it('allows a guest PPDB proof through the real signed Livewire upload endpoint', function () {
     $this->post(gps2c1SignedUploadUrl(), [
-        'files' => [UploadedFile::fake()->image('selfie.jpg', 640, 640)],
-    ])->assertForbidden();
+        'files' => [UploadedFile::fake()->create('bukti-transfer.pdf', 100, 'application/pdf')],
+    ])->assertOk()->assertJsonStructure(['paths']);
+
+    expect(Storage::disk('tmp-for-tests')->allFiles('livewire-tmp'))->toHaveCount(1)
+        ->and(EmployeeAttendance::query()->count())->toBe(0);
+});
+
+it('rejects a guest upload without a signature before storing the file', function () {
+    $this->post(route('livewire.upload-file'), [
+        'files' => [UploadedFile::fake()->create('bukti-transfer.pdf', 100, 'application/pdf')],
+    ])->assertUnauthorized();
 
     expect(Storage::disk('tmp-for-tests')->allFiles('livewire-tmp'))->toBe([])
         ->and(EmployeeAttendance::query()->count())->toBe(0);
+});
+
+it('rejects invalid and expired guest upload signatures', function (string $url) {
+    $this->post($url, [
+        'files' => [UploadedFile::fake()->create('bukti-transfer.pdf', 100, 'application/pdf')],
+    ])->assertUnauthorized();
+
+    expect(Storage::disk('tmp-for-tests')->allFiles('livewire-tmp'))->toBe([])
+        ->and(EmployeeAttendance::query()->count())->toBe(0);
+})->with([
+    'invalid signature' => fn (): string => gps2c1SignedUploadUrl().'&tampered=1',
+    'expired signature' => fn (): string => URL::temporarySignedRoute('livewire.upload-file', now()->subMinute()),
+]);
+
+it('keeps temporary upload file validation active for guests', function () {
+    $this->post(gps2c1SignedUploadUrl(), [
+        'files' => [UploadedFile::fake()->create('too-large.pdf', 12289, 'application/pdf')],
+    ], ['Accept' => 'application/json'])->assertUnprocessable();
+
+    expect(Storage::disk('tmp-for-tests')->allFiles('livewire-tmp'))->toBe([])
+        ->and(EmployeeAttendance::query()->count())->toBe(0);
+});
+
+it('does not let a guest mount or run employee attendance actions', function () {
+    Livewire::test(EmployeeHome::class)->assertForbidden();
+
+    expect(EmployeeAttendance::query()->count())->toBe(0);
 });
 
 it('rejects an inactive employee account from the signed upload endpoint', function () {
@@ -84,7 +122,7 @@ it('rejects an inactive employee account from the signed upload endpoint', funct
         ->post(gps2c1SignedUploadUrl(), [
             'files' => [UploadedFile::fake()->image('selfie.jpg', 640, 640)],
         ])
-        ->assertRedirect(route('login'));
+        ->assertRedirect(route('employee.login'));
 
     expect(Storage::disk('tmp-for-tests')->allFiles('livewire-tmp'))->toBe([])
         ->and(EmployeeAttendance::query()->count())->toBe(0);
@@ -97,7 +135,7 @@ it('rejects an inactive linked employee from the signed upload endpoint', functi
         ->post(gps2c1SignedUploadUrl(), [
             'files' => [UploadedFile::fake()->image('selfie.jpg', 640, 640)],
         ])
-        ->assertRedirect(route('login'));
+        ->assertRedirect(route('employee.login'));
 
     expect(Storage::disk('tmp-for-tests')->allFiles('livewire-tmp'))->toBe([])
         ->and(EmployeeAttendance::query()->count())->toBe(0);
@@ -113,7 +151,7 @@ it('rejects an employee account without a linked employee from the signed upload
         ->post(gps2c1SignedUploadUrl(), [
             'files' => [UploadedFile::fake()->image('selfie.jpg', 640, 640)],
         ])
-        ->assertRedirect(route('login'));
+        ->assertRedirect(route('employee.login'));
 
     expect(Storage::disk('tmp-for-tests')->allFiles('livewire-tmp'))->toBe([])
         ->and(EmployeeAttendance::query()->count())->toBe(0);

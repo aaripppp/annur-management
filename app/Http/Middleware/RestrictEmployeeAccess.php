@@ -30,10 +30,6 @@ class RestrictEmployeeAccess
         $user = $request->user();
         $isEmployeeLivewireUpload = $request->routeIs('livewire.upload-file');
 
-        if ($isEmployeeLivewireUpload && $user === null) {
-            abort(403);
-        }
-
         if ($user === null || ! $user->isEmployee()) {
             return $next($request);
         }
