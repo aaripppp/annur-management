@@ -35,6 +35,7 @@ use App\Http\Controllers\SchoolMonthlyReportExportController;
 use App\Http\Controllers\SchoolMonthlyReportPdfController;
 use App\Http\Controllers\StudentBillsPdfController;
 use App\Http\Controllers\StudentClassPaymentRecapExportController;
+use App\Http\Controllers\StudentExamEligibilityExportController;
 use App\Http\Controllers\StudentTargetArrearsReportExportController;
 use App\Http\Controllers\StudentTargetArrearsReportPdfController;
 use App\Http\Controllers\StudentUnitClassPaymentRecapExportController;
@@ -326,6 +327,10 @@ Route::get('/siswa/update', StudentBulkUpdate::class)
 Route::get('/siswa/kelayakan-kartu-ujian', StudentExamEligibility::class)
     ->middleware('auth')
     ->name('siswa.exam-eligibility');
+
+Route::get('/siswa/kelayakan-kartu-ujian/export', StudentExamEligibilityExportController::class)
+    ->middleware(['auth', AddPrivateResponseHeaders::class])
+    ->name('siswa.exam-eligibility.export');
 
 Route::get('/siswa/{student}/biodata', TuStudentBiodata::class)
     ->middleware('auth')

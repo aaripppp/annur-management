@@ -182,6 +182,7 @@ function writeExamFilters(filters) {
             jenjang: typeof filters.jenjang === 'string' ? filters.jenjang : '',
             kelas: typeof filters.kelas === 'string' ? filters.kelas : '',
             status: typeof filters.status === 'string' ? filters.status : '',
+            kategori: typeof filters.kategori === 'string' ? filters.kategori : '',
             tahun: typeof filters.tahun === 'string' ? filters.tahun : '',
         }));
     } catch (error) {

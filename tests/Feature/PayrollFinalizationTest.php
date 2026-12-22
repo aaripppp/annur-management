@@ -198,11 +198,13 @@ it('allows finalizing zero net amount but rejects negative net amount', function
         ->and($negativePayroll->fresh()->finalized_at)->toBeNull();
 });
 
-it('rejects inconsistent totals, missing bank, inactive bank, and incomplete bank data', function (callable $setup, string $reason) {
+it('rejects inconsistent payroll totals', function () {
     $actor = pfUser();
     $unit = pfUnit();
     $employee = pfEmployee($unit);
-    $payroll = $setup($employee, $unit);
+    pfBank($employee);
+    $payroll = pfPayroll($employee, $unit, ['total_earnings' => '100000.00', 'total_deductions' => '25000.00', 'net_amount' => '75000.00']);
+    pfItems($payroll, '90000.00', '25000.00');
 
     $service = app(PayrollFinalizationService::class);
     $version = pfPreviewVersion($service, $actor, $payroll);
@@ -210,38 +212,73 @@ it('rejects inconsistent totals, missing bank, inactive bank, and incomplete ban
 
     expect($result['finalized_count'])->toBe(0)
         ->and($result['failed_count'])->toBe(1)
-        ->and($result['failed_rows'][0]['reason'])->toBe($reason)
+        ->and($result['failed_rows'][0]['reason'])->toBe('Total payroll tidak konsisten. Periksa kembali data gaji.')
         ->and($payroll->fresh()->status)->toBe(PayrollStatus::Draft)
         ->and($payroll->fresh()->bank_snapshot_at)->toBeNull();
-})->with([
-    'inconsistent totals' => [function (Employee $employee, SchoolUnit $unit): Payroll {
-        pfBank($employee);
-        $payroll = pfPayroll($employee, $unit, ['total_earnings' => '100000.00', 'total_deductions' => '25000.00', 'net_amount' => '75000.00']);
-        pfItems($payroll, '90000.00', '25000.00');
+});
 
-        return $payroll;
-    }, 'Total payroll tidak konsisten. Periksa kembali data gaji.'],
-    'missing bank' => [function (Employee $employee, SchoolUnit $unit): Payroll {
-        $payroll = pfPayroll($employee, $unit);
-        pfItems($payroll);
+it('finalizes missing, inactive, and incomplete bank accounts as cash with a consistently null snapshot', function (string $bankState) {
+    $actor = pfUser();
+    $unit = pfUnit();
+    $employee = pfEmployee($unit, ['name' => 'Pegawai Tunai '.$bankState]);
 
-        return $payroll;
-    }, 'Pegawai belum memiliki rekening bank aktif atau data rekening belum lengkap.'],
-    'inactive bank' => [function (Employee $employee, SchoolUnit $unit): Payroll {
+    if ($bankState === 'inactive') {
         pfBank($employee, ['is_active' => false]);
-        $payroll = pfPayroll($employee, $unit);
-        pfItems($payroll);
-
-        return $payroll;
-    }, 'Pegawai belum memiliki rekening bank aktif atau data rekening belum lengkap.'],
-    'incomplete bank' => [function (Employee $employee, SchoolUnit $unit): Payroll {
+    } elseif ($bankState === 'incomplete') {
         pfBank($employee, ['account_holder_name' => '   ']);
-        $payroll = pfPayroll($employee, $unit);
-        pfItems($payroll);
+    }
 
-        return $payroll;
-    }, 'Pegawai belum memiliki rekening bank aktif atau data rekening belum lengkap.'],
-]);
+    $payroll = pfPayroll($employee, $unit);
+    pfItems($payroll);
+    $service = app(PayrollFinalizationService::class);
+    $preview = $service->preview($actor, [$payroll->id]);
+    $result = $service->finalize($actor, [$payroll->id], $preview['versions']);
+    $payroll->refresh();
+
+    expect($preview['eligible_count'])->toBe(1)
+        ->and($preview['ineligible_count'])->toBe(0)
+        ->and($preview['cash_count'])->toBe(1)
+        ->and($preview['transfer_count'])->toBe(0)
+        ->and($preview['cash_rows'][0]['employee_name'])->toBe($employee->name)
+        ->and($result['finalized_count'])->toBe(1)
+        ->and($payroll->status)->toBe(PayrollStatus::Final)
+        ->and($payroll->finalized_at)->not->toBeNull()
+        ->and($payroll->finalized_by)->toBe($actor->id)
+        ->and($payroll->bank_name)->toBeNull()
+        ->and($payroll->bank_account_number)->toBeNull()
+        ->and($payroll->bank_account_holder_name)->toBeNull()
+        ->and($payroll->bank_snapshot_at)->toBeNull();
+})->with(['missing', 'inactive', 'incomplete']);
+
+it('finalizes mixed bank transfer and cash payrolls and rejects bank changes after preview', function () {
+    $actor = pfUser();
+    $unit = pfUnit();
+    $transferEmployee = pfEmployee($unit, ['name' => 'Pegawai Transfer']);
+    $cashEmployee = pfEmployee($unit, ['name' => 'Pegawai Tunai']);
+    $changingEmployee = pfEmployee($unit, ['name' => 'Pegawai Berubah']);
+    pfBank($transferEmployee);
+    $changingBank = pfBank($changingEmployee, ['is_active' => false]);
+    $transfer = pfPayroll($transferEmployee, $unit);
+    $cash = pfPayroll($cashEmployee, $unit);
+    $changing = pfPayroll($changingEmployee, $unit);
+    foreach ([$transfer, $cash, $changing] as $payroll) {
+        pfItems($payroll);
+    }
+
+    $service = app(PayrollFinalizationService::class);
+    $preview = $service->preview($actor, [$transfer->id, $cash->id, $changing->id]);
+    $changingBank->update(['is_active' => true]);
+    $result = $service->finalize($actor, [$transfer->id, $cash->id, $changing->id], $preview['versions']);
+
+    expect($preview['transfer_count'])->toBe(1)
+        ->and($preview['cash_count'])->toBe(2)
+        ->and($result['finalized_count'])->toBe(2)
+        ->and($result['failed_count'])->toBe(1)
+        ->and($result['failed_rows'][0]['reason'])->toContain('berubah setelah konfirmasi')
+        ->and($transfer->fresh()->bank_snapshot_at)->not->toBeNull()
+        ->and($cash->fresh()->bank_snapshot_at)->toBeNull()
+        ->and($changing->fresh()->status)->toBe(PayrollStatus::Draft);
+});
 it('handles mixed status mass finalization as partial success and leaves unselected payroll unchanged', function () {
     $actor = pfUser();
     $unit = pfUnit();
@@ -413,6 +450,30 @@ it('opens finalize confirmation, finalizes eligible rows, shows result, refreshe
         ->test(MonthlyPayrollManagement::class)
         ->assertSeeHtml('data-testid="summary-draft-count" data-value="0"')
         ->assertSee('Lihat Detail');
+});
+
+it('shows cash payroll as eligible neutral information in the finalization modal', function () {
+    $actor = pfUser();
+    $unit = pfUnit();
+    $employee = pfEmployee($unit, ['name' => 'Akmal Arifin, S.Pd.I.']);
+    $payroll = pfPayroll($employee, $unit);
+    pfItems($payroll);
+
+    Livewire::actingAs($actor)
+        ->test(MonthlyPayrollManagement::class)
+        ->set('month', 12)
+        ->set('year', 2026)
+        ->call('setPayrollSelection', $payroll->id, true)
+        ->call('openFinalizeConfirmation')
+        ->assertSet('finalizePreview.eligible_count', 1)
+        ->assertSet('finalizePreview.ineligible_count', 0)
+        ->assertSet('finalizePreview.cash_count', 1)
+        ->assertSet('finalizePreview.transfer_count', 0)
+        ->assertSee('Informasi Pembayaran Tunai')
+        ->assertSee('Akmal Arifin, S.Pd.I.')
+        ->assertSee('Pembayaran dilakukan secara tunai.')
+        ->assertSee('nominal gaji dan metode pembayaran akan dikunci')
+        ->assertDontSeeHtml('data-testid="finalize-preview-ineligible-list"');
 });
 
 it('does not finalize rows created after confirmation was opened', function () {
@@ -831,14 +892,6 @@ it('allows fix, quantity input, and sync actions again after payroll is returned
 
     $versions = $payroll->fresh()->items->mapWithKeys(fn (PayrollItem $item): array => [$item->id => $fix->versionToken($item)])->all();
     try {
-        $fix->synchronizeAttendance($admin, $payroll->id, $versions);
-        $syncAttendanceBlocked = false;
-    } catch (ValidationException $e) {
-        $syncAttendanceBlocked = collect($e->errors()['payroll'] ?? [])->contains(fn (string $m): bool => str_contains($m, 'Draft'));
-    } catch (Throwable) {
-        $syncAttendanceBlocked = false;
-    }
-    try {
         $fix->synchronizePayrollConfiguration($admin, $payroll->id, $versions);
         $syncConfigBlocked = false;
     } catch (ValidationException $e) {
@@ -847,8 +900,7 @@ it('allows fix, quantity input, and sync actions again after payroll is returned
         $syncConfigBlocked = false;
     }
 
-    expect($syncAttendanceBlocked)->toBeFalse()
-        ->and($syncConfigBlocked)->toBeFalse()
+    expect($syncConfigBlocked)->toBeFalse()
         ->and($payroll->fresh()->status)->toBe(PayrollStatus::Draft);
 });
 
@@ -1034,7 +1086,7 @@ it('allows tu quantity input again after payroll is returned to draft', function
     $quantityItem = PayrollItem::factory()->create([
         'payroll_id' => $payroll->id,
         'component_type' => PayrollComponentType::Earning,
-        'calculation_method' => PayrollCalculationMethod::FixedMonthly,
+        'calculation_method' => PayrollCalculationMethod::ManualQuantityXRate,
         'tu_can_input_quantity' => true,
         'quantity' => '1.00',
         'rate' => '50000.00',
@@ -1121,6 +1173,37 @@ it('marks a final unpaid payroll as paid without changing payroll amounts, items
         ->and($item->only(['component_name', 'amount', 'quantity', 'rate', 'sort_order']))->toBe($itemBefore);
 });
 
+it('marks a cash payroll as paid and keeps its locked cash method after master bank changes', function () {
+    $admin = pfUser();
+    $unit = pfUnit();
+    $employee = pfEmployee($unit, ['name' => 'Pegawai Cash Paid']);
+    $payroll = pfPayroll($employee, $unit);
+    pfItems($payroll);
+    $service = app(PayrollFinalizationService::class);
+
+    $service->finalize($admin, [$payroll->id], $service->preview($admin, [$payroll->id])['versions']);
+    pfBank($employee, ['bank_name' => 'BSI Baru', 'account_number' => '999', 'account_holder_name' => 'PEGAWAI CASH PAID']);
+
+    $paymentPreview = $service->previewMarkAsPaid($admin, [$payroll->id]);
+    $result = $service->markAsPaid($admin, [$payroll->id], $paymentPreview['versions']);
+    $payroll->refresh();
+
+    expect($paymentPreview['eligible_count'])->toBe(1)
+        ->and($result['paid_count'])->toBe(1)
+        ->and($payroll->payment_status)->toBe(PayrollPaymentStatus::Paid)
+        ->and($payroll->bank_name)->toBeNull()
+        ->and($payroll->bank_account_number)->toBeNull()
+        ->and($payroll->bank_account_holder_name)->toBeNull()
+        ->and($payroll->bank_snapshot_at)->toBeNull();
+
+    Livewire::actingAs($admin)
+        ->test(MonthlyPayrollManagement::class)
+        ->set('month', 12)
+        ->set('year', 2026)
+        ->assertSeeHtml('data-testid="payroll-payment-method-'.$payroll->id.'"')
+        ->assertSee('Tunai');
+});
+
 it('rejects invalid mark-as-paid targets and allows zero net but rejects negative net', function () {
     $admin = pfUser();
     $unit = pfUnit(['code' => 'SMP']);
@@ -1192,7 +1275,7 @@ it('rejects invalid mark-as-paid targets and allows zero net but rejects negativ
     expect($zero->payment_status)->toBe(PayrollPaymentStatus::Paid);
 });
 
-it('rejects mark-as-paid when finalization snapshot is incomplete or payment state is inconsistent', function () {
+it('rejects mark-as-paid when payment snapshot is partial or payment state is inconsistent', function () {
     $admin = pfUser();
     $unit = pfUnit(['code' => 'SMP']);
     $employee = pfEmployee($unit);
@@ -1205,7 +1288,7 @@ it('rejects mark-as-paid when finalization snapshot is incomplete or payment sta
         'total_deductions' => '0.00',
         'finalized_at' => now(),
         'finalized_by' => $admin->id,
-        'bank_name' => null,
+        'bank_name' => 'BSI',
         'bank_account_number' => null,
         'bank_account_holder_name' => null,
         'bank_snapshot_at' => null,

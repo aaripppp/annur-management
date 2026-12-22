@@ -101,7 +101,7 @@ class PayrollEmployeeConfiguration extends Component
             }
         });
 
-        $this->loadPayrollPanel($employee);
+        $this->closePayrollPanel();
         $this->dispatch('annur-toast', message: 'Informasi payroll dan bank pegawai berhasil disimpan.', type: 'success');
     }
 

@@ -107,7 +107,7 @@ class PayrollComponentManagement extends Component
     {
         $this->authorize('manage-payroll');
 
-        if (! $this->calculationMethodUsesQuantity()) {
+        if (! $this->calculationMethodSupportsTuInput()) {
             $this->tuCanInputQuantity = false;
         }
     }
@@ -172,9 +172,9 @@ class PayrollComponentManagement extends Component
         $calculationMethod = PayrollCalculationMethod::from($validated['calculationMethod']);
 
         if ($component === null) {
-            if ((bool) $validated['tuCanInputQuantity'] && ! $calculationMethod->usesQuantity()) {
+            if ((bool) $validated['tuCanInputQuantity'] && ! $calculationMethod->supportsTuInput()) {
                 throw ValidationException::withMessages([
-                    'tuCanInputQuantity' => 'Izin input quantity TU hanya berlaku untuk metode perhitungan berbasis quantity.',
+                    'tuCanInputQuantity' => 'Izin input TU hanya berlaku untuk metode berbasis quantity atau Nominal Manual.',
                 ]);
             }
 
@@ -340,9 +340,9 @@ class PayrollComponentManagement extends Component
         $this->dispatch('annur-toast', message: 'Urutan komponen gaji berhasil disimpan.', type: 'success');
     }
 
-    public function calculationMethodUsesQuantity(): bool
+    public function calculationMethodSupportsTuInput(): bool
     {
-        return PayrollCalculationMethod::tryFrom($this->calculationMethod)?->usesQuantity() ?? false;
+        return PayrollCalculationMethod::tryFrom($this->calculationMethod)?->supportsTuInput() ?? false;
     }
 
     public function render(): View
@@ -413,9 +413,9 @@ class PayrollComponentManagement extends Component
             $calculationMethod = PayrollCalculationMethod::from($validated['calculationMethod']);
             $tuCanInputQuantity = (bool) $validated['tuCanInputQuantity'];
 
-            if ($tuCanInputQuantity && ! $calculationMethod->usesQuantity()) {
+            if ($tuCanInputQuantity && ! $calculationMethod->supportsTuInput()) {
                 throw ValidationException::withMessages([
-                    'tuCanInputQuantity' => 'Izin input quantity TU hanya berlaku untuk metode perhitungan berbasis quantity.',
+                    'tuCanInputQuantity' => 'Izin input TU hanya berlaku untuk metode berbasis quantity atau Nominal Manual.',
                 ]);
             }
 

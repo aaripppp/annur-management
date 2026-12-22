@@ -290,7 +290,8 @@ it('persists explicit zero and removes a configuration only when its field is ex
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$component->id.'.fixed_amount', '0')
         ->call('save')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSet('isPayrollPanelOpen', false);
 
     $configuration = EmployeePayrollComponent::query()
         ->where('employee_id', $employee->id)
@@ -299,9 +300,11 @@ it('persists explicit zero and removes a configuration only when its field is ex
 
     expect((string) $configuration->fixed_amount)->toBe('0.00');
 
-    $test->set('payrollInputs.'.$component->id.'.fixed_amount', '')
+    $test->call('openPanel', $employee->id)
+        ->set('payrollInputs.'.$component->id.'.fixed_amount', '')
         ->call('save')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSet('isPayrollPanelOpen', false);
 
     expect(EmployeePayrollComponent::query()->where('employee_id', $employee->id)->exists())->toBeFalse();
 });
@@ -318,26 +321,31 @@ it('saves, updates, zeros and clears a manual monthly deduction amount', functio
         ->call('openPanel', $employee->id)
         ->set('payrollInputs.'.$component->id.'.fixed_amount', '0')
         ->call('save')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSet('isPayrollPanelOpen', false);
 
     expect((string) EmployeePayrollComponent::query()
         ->where('employee_id', $employee->id)
         ->where('payroll_component_id', $component->id)
         ->value('fixed_amount'))->toBe('0.00');
 
-    $test->set('payrollInputs.'.$component->id.'.fixed_amount', '125000')
+    $test->call('openPanel', $employee->id)
+        ->set('payrollInputs.'.$component->id.'.fixed_amount', '125000')
         ->call('save')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSet('isPayrollPanelOpen', false);
 
     expect((string) EmployeePayrollComponent::query()
         ->where('employee_id', $employee->id)
         ->where('payroll_component_id', $component->id)
-        ->value('fixed_amount'))->toBe('125000.00')
-        ->and($test->get('payrollInputs.'.$component->id.'.fixed_amount'))->toBe('125000.00');
+        ->value('fixed_amount'))->toBe('125000.00');
 
-    $test->set('payrollInputs.'.$component->id.'.fixed_amount', '-500')
+    $test->call('openPanel', $employee->id)
+        ->assertSet('payrollInputs.'.$component->id.'.fixed_amount', '125000.00')
+        ->set('payrollInputs.'.$component->id.'.fixed_amount', '-500')
         ->call('save')
-        ->assertHasErrors(['payrollInputs.'.$component->id.'.fixed_amount']);
+        ->assertHasErrors(['payrollInputs.'.$component->id.'.fixed_amount'])
+        ->assertSet('isPayrollPanelOpen', true);
 
     expect((string) EmployeePayrollComponent::query()
         ->where('employee_id', $employee->id)
@@ -347,7 +355,8 @@ it('saves, updates, zeros and clears a manual monthly deduction amount', functio
     $test->call('reloadPayrollPanel')
         ->set('payrollInputs.'.$component->id.'.fixed_amount', '')
         ->call('save')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSet('isPayrollPanelOpen', false);
 
     expect(EmployeePayrollComponent::query()
         ->where('employee_id', $employee->id)
@@ -697,6 +706,7 @@ it('saves payroll and bank together in one click with a single toast', function 
         ->set('bankIsActive', true)
         ->call('save')
         ->assertHasNoErrors()
+        ->assertSet('isPayrollPanelOpen', false)
         ->assertDispatched('annur-toast');
 
     expect((string) EmployeePayrollComponent::query()

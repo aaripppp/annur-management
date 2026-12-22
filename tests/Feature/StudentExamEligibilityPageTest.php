@@ -3,6 +3,7 @@
 use App\Enums\BillFrequency;
 use App\Enums\SchoolLevel;
 use App\Livewire\StudentExamEligibility;
+use App\Livewire\StudentExamEligibilityDetail;
 use App\Models\AcademicYear;
 use App\Models\Bank;
 use App\Models\Payment;
@@ -12,6 +13,7 @@ use App\Models\SchoolClass;
 use App\Models\Student;
 use App\Models\StudentAcademicEnrollment;
 use App\Models\StudentBill;
+use App\Models\StudentCategory;
 use App\Models\StudentEligibilityConfig;
 use App\Models\StudentExamRequirement;
 use App\Models\User;
@@ -273,9 +275,9 @@ it('opens a detailed eligibility matrix for a student', function () {
         ]],
     );
 
-    Livewire::test(StudentExamEligibility::class)
-        ->call('showDetail', $student->id)
-        ->assertSet('isDetailModalOpen', true)
+    Livewire::test(StudentExamEligibilityDetail::class)
+        ->call('load', $student->id, $academicYear->id)
+        ->assertSet('detailStudentId', $student->id)
         ->assertSee($student->nama_lengkap)
         ->assertSee('Matriks Bulanan')
         ->assertSee('Memenuhi');
@@ -458,7 +460,9 @@ it('recomputes student eligibility after saving criteria and never mutates billi
         ->call('saveRequirements')
         ->assertHasNoErrors();
 
-    $afterSave = $component->call('showDetail', $student->id)->assertSet('isDetailModalOpen', true);
+    $afterSave = Livewire::test(StudentExamEligibilityDetail::class)
+        ->call('load', $student->id, $academicYear->id)
+        ->assertSet('detailStudentId', $student->id);
 
     expect($afterSave->get('detail')['is_eligible'])->toBeTrue()
         ->and(StudentBill::query()->whereKey($bill->id)->get(['id', 'amount', 'billing_frequency'])->toArray())->toBe($billStateBefore)
@@ -468,6 +472,7 @@ it('recomputes student eligibility after saving criteria and never mutates billi
 it('blocks eligibility when a required bill is missing and ignores not-applicable types', function () {
     $this->actingAs(User::factory()->create());
     [$student, , $academicYear] = makeEnrolledStudent(SchoolLevel::SMP);
+    $student->forceFill(['entry_date' => '2026-07-01', 'created_at' => '2026-07-01 00:00:00'])->save();
     $config = StudentEligibilityConfig::query()->firstOrCreate(['school_level' => SchoolLevel::SMP]);
     $requiredType = makePageApplicableExamType($student, 'Wajib Tanpa Tagihan', SchoolLevel::SMP, 8);
     $optionalType = makeBillType('Opsional');
@@ -476,9 +481,9 @@ it('blocks eligibility when a required bill is missing and ignores not-applicabl
     makeCriteriaRequirement($config, $requiredType, SchoolLevel::SMP, BillFrequency::Monthly, 100, '2026-09-01', '2026-09-01');
     makeCriteriaRequirement($config, $optionalType, SchoolLevel::SMP, BillFrequency::Monthly, 100, '2026-09-01', '2026-09-01');
 
-    Livewire::test(StudentExamEligibility::class)
-        ->call('showDetail', $student->id)
-        ->assertSet('isDetailModalOpen', true)
+    Livewire::test(StudentExamEligibilityDetail::class)
+        ->call('load', $student->id, $academicYear->id)
+        ->assertSet('detailStudentId', $student->id)
         ->assertSee('Wajib Tanpa Tagihan')
         ->assertSee('Tagihan Belum Tersedia')
         ->assertSee('Belum Memenuhi');
@@ -548,9 +553,9 @@ it('recomputes eligibility live when a new payment arrives without touching crit
     makeCriteriaRequirement($config, $type, SchoolLevel::SMP, BillFrequency::Monthly, 100, '2026-08-01', '2026-08-01');
     $criteriaCount = StudentExamRequirement::query()->count();
 
-    Livewire::test(StudentExamEligibility::class)
-        ->call('showDetail', $student->id)
-        ->assertSet('isDetailModalOpen', true)
+    Livewire::test(StudentExamEligibilityDetail::class)
+        ->call('load', $student->id, $academicYear->id)
+        ->assertSet('detailStudentId', $student->id)
         ->assertSee('Belum Memenuhi');
 
     createSchoolMonthlyReportPayment(
@@ -567,9 +572,9 @@ it('recomputes eligibility live when a new payment arrives without touching crit
         ]],
     );
 
-    Livewire::test(StudentExamEligibility::class)
-        ->call('showDetail', $student->id)
-        ->assertSet('isDetailModalOpen', true)
+    Livewire::test(StudentExamEligibilityDetail::class)
+        ->call('load', $student->id, $academicYear->id)
+        ->assertSet('detailStudentId', $student->id)
         ->assertSee('Memenuhi');
 
     expect(StudentExamRequirement::query()->count())->toBe($criteriaCount);
@@ -725,9 +730,9 @@ it('evaluates the pooled fifty-percent formula identically for every jenjang', f
             ]],
         );
 
-        $component = Livewire::test(StudentExamEligibility::class)
-            ->call('showDetail', $student->id)
-            ->assertSet('isDetailModalOpen', true)
+        $component = Livewire::test(StudentExamEligibilityDetail::class)
+            ->call('load', $student->id)
+            ->assertSet('detailStudentId', $student->id)
             ->assertSee('Memenuhi');
         $detail = $component->get('detail');
         $pooledBlock = collect($detail['requirements'])->firstWhere('is_pooled', true);
@@ -1038,9 +1043,9 @@ it('does not mark any student eligible while all criteria are inactive', functio
 
     expect($config->activeRequirementCount())->toBe(0);
 
-    Livewire::test(StudentExamEligibility::class)
-        ->call('showDetail', $student->id)
-        ->assertSet('isDetailModalOpen', false);
+    Livewire::test(StudentExamEligibilityDetail::class)
+        ->call('load', $student->id)
+        ->assertSet('detail', []);
 
     $this->get(route('siswa.exam-eligibility'))
         ->assertOk()
@@ -1295,7 +1300,9 @@ it('switches the evaluated academic year and shows it in the eligibility detail'
     $component = Livewire::test(StudentExamEligibility::class)
         ->set('yearlyAcademicYearId', (string) $nextYear->id);
 
-    $detail = $component->call('showDetail', $student->id)->get('detail');
+    $detail = Livewire::test(StudentExamEligibilityDetail::class)
+        ->call('load', $student->id, $nextYear->id)
+        ->get('detail');
 
     expect($detail['academic_year'])->toBe('2027/2028')
         ->and($detail['non_monthly_requirements'][0]['target'])->toBe(2_400_000.0)
@@ -1305,11 +1312,92 @@ it('switches the evaluated academic year and shows it in the eligibility detail'
 
     $component->assertSeeHtml('Tahun Ajaran 2027/2028');
 
-    $component->set('yearlyAcademicYearId', (string) $activeYear->id)
-        ->call('showDetail', $student->id)
-        ->assertSet('isDetailModalOpen', true);
-    $activeDetail = $component->get('detail');
+    $activeDetail = Livewire::test(StudentExamEligibilityDetail::class)
+        ->call('load', $student->id, $activeYear->id)
+        ->assertSet('detailStudentId', $student->id)
+        ->get('detail');
 
     expect($activeDetail['academic_year'])->toBe('2026/2027')
         ->and($activeDetail['non_monthly_requirements'][0]['target'])->toBe(2_000_000.0);
+});
+
+it('shows student category column and filters by category without changing eligibility', function () {
+    $this->actingAs(User::factory()->create());
+    [$studentA] = makeEnrolledStudent(SchoolLevel::SMP);
+    [$studentB] = makeEnrolledStudent(SchoolLevel::SMP);
+    $studentA->forceFill(['entry_date' => '2026-07-01', 'created_at' => '2026-07-01 00:00:00'])->save();
+    $studentB->forceFill(['entry_date' => '2026-07-01', 'created_at' => '2026-07-01 00:00:00'])->save();
+
+    $category = StudentCategory::query()->firstOrCreate(
+        ['code' => 'anak_guru'],
+        ['name' => 'Anak Guru', 'is_active' => true],
+    );
+    $category->update(['name' => 'Anak Guru', 'is_active' => true]);
+    $studentA->categories()->attach($category->id);
+
+    $config = StudentEligibilityConfig::query()->firstOrCreate(['school_level' => SchoolLevel::SMP]);
+    $type = makePageApplicableExamType($studentA, 'Kategori Tidak Mengubah Kelayakan', SchoolLevel::SMP, 8);
+    makeCriteriaRequirement($config, $type, SchoolLevel::SMP, BillFrequency::Monthly, 100, '2026-08-01', '2026-08-01');
+    // No bills/payments for both students -> both not eligible, category must not change this.
+
+    $component = Livewire::test(StudentExamEligibility::class)
+        ->assertSee('Kategori')
+        ->assertSee('Anak Guru')
+        ->assertSee('Siswa Normal')
+        ->assertSee($studentA->nama_lengkap)
+        ->assertSee($studentB->nama_lengkap);
+
+    $component->set('filterCategory', 'anak_guru')
+        ->assertSee($studentA->nama_lengkap)
+        ->assertDontSee($studentB->nama_lengkap);
+
+    $rows = $component->viewData('students');
+    expect($rows->total())->toBe(1)
+        ->and(collect($rows->items())->first()->id)->toBe($studentA->id)
+        ->and($component->viewData('summaryCounts')['total'])->toBe(1)
+        ->and($component->viewData('summaryCounts')['not_eligible'])->toBe(1);
+
+    $component->set('filterCategory', 'normal')
+        ->assertSee($studentB->nama_lengkap)
+        ->assertDontSee($studentA->nama_lengkap);
+
+    expect($component->viewData('summaryCounts')['total'])->toBe(1);
+
+    $component->call('resetFilters')
+        ->assertSet('filterCategory', '')
+        ->assertSee($studentA->nama_lengkap)
+        ->assertSee($studentB->nama_lengkap);
+});
+
+it('shows beasiswa category badge and filters it on exam eligibility', function () {
+    $this->actingAs(User::factory()->create());
+    [$studentBeasiswa] = makeEnrolledStudent(SchoolLevel::SMP);
+    [$studentNormal] = makeEnrolledStudent(SchoolLevel::SMP);
+    $studentBeasiswa->forceFill(['entry_date' => '2026-07-01', 'created_at' => '2026-07-01 00:00:00'])->save();
+    $studentNormal->forceFill(['entry_date' => '2026-07-01', 'created_at' => '2026-07-01 00:00:00'])->save();
+
+    $beasiswa = StudentCategory::query()->firstOrCreate(
+        ['code' => 'beasiswa'],
+        ['name' => 'Beasiswa', 'is_active' => true],
+    );
+    $beasiswa->update(['name' => 'Beasiswa', 'is_active' => true]);
+    $studentBeasiswa->categories()->attach($beasiswa->id);
+
+    $config = StudentEligibilityConfig::query()->firstOrCreate(['school_level' => SchoolLevel::SMP]);
+    $type = makePageApplicableExamType($studentBeasiswa, 'SPP Beasiswa Test', SchoolLevel::SMP, 8);
+    makeCriteriaRequirement($config, $type, SchoolLevel::SMP, BillFrequency::Monthly, 100, '2026-08-01', '2026-08-01');
+
+    $component = Livewire::test(StudentExamEligibility::class)
+        ->assertSee('Beasiswa')
+        ->assertSee('Siswa Normal')
+        ->assertSee($studentBeasiswa->nama_lengkap)
+        ->assertSee($studentNormal->nama_lengkap);
+
+    $component->set('filterCategory', 'beasiswa')
+        ->assertSee($studentBeasiswa->nama_lengkap)
+        ->assertDontSee($studentNormal->nama_lengkap);
+
+    $rows = $component->viewData('students');
+    expect($rows->total())->toBe(1)
+        ->and(collect($rows->items())->first()->id)->toBe($studentBeasiswa->id);
 });

@@ -69,8 +69,11 @@ class PayrollFinalizationService
      *   ineligible_count:int,
      *   total_net_amount:string,
      *   zero_net_count:int,
+     *   transfer_count:int,
+     *   cash_count:int,
      *   versions:array<int,string>,
-     *   eligible_rows:list<array{payroll_id:int,employee_name:string,employee_number:string,primary_unit_name:string,net_amount:string}>,
+     *   eligible_rows:list<array{payroll_id:int,employee_name:string,employee_number:string,primary_unit_name:string,net_amount:string,payment_method:string}>,
+     *   cash_rows:list<array{payroll_id:int,employee_name:string,employee_number:string,primary_unit_name:string,reason:string}>,
      *   ineligible_rows:list<array{payroll_id:int,employee_name:string,employee_number:string,primary_unit_name:string,reason:string}>
      * }
      */
@@ -85,8 +88,11 @@ class PayrollFinalizationService
             'ineligible_count' => 0,
             'total_net_amount' => '0.00',
             'zero_net_count' => 0,
+            'transfer_count' => 0,
+            'cash_count' => 0,
             'versions' => [],
             'eligible_rows' => [],
+            'cash_rows' => [],
             'ineligible_rows' => [],
         ];
 
@@ -111,7 +117,7 @@ class PayrollFinalizationService
             ])
             ->keyBy('id');
         $totals = $this->itemSnapshots($normalizedIds);
-        $bankAccounts = $this->activeBankAccounts($payrolls->pluck('employee_id')->filter()->map(fn (mixed $id): int => (int) $id)->all());
+        $bankAccounts = $this->bankAccounts($payrolls->pluck('employee_id')->filter()->map(fn (mixed $id): int => (int) $id)->all());
 
         foreach ($normalizedIds as $payrollId) {
             $payroll = $payrolls->get($payrollId);
@@ -123,8 +129,9 @@ class PayrollFinalizationService
                 continue;
             }
 
-            $reason = $this->ineligibilityReason($payroll, $totals->get($payroll->id), $bankAccounts->get($payroll->employee_id), true);
-            $version = $this->confirmationVersion($payroll, $totals->get($payroll->id));
+            $bankAccount = $bankAccounts->get($payroll->employee_id);
+            $reason = $this->ineligibilityReason($payroll, $totals->get($payroll->id));
+            $version = $this->finalizationConfirmationVersion($payroll, $totals->get($payroll->id), $bankAccount);
 
             if ($reason !== null) {
                 $preview['ineligible_count']++;
@@ -142,13 +149,29 @@ class PayrollFinalizationService
             $preview['eligible_count']++;
             $preview['total_net_amount'] = bcadd($preview['total_net_amount'], $this->money($payroll->net_amount), 2);
             $preview['versions'][$payroll->id] = $version;
+            $isTransfer = $bankAccount instanceof EmployeeBankAccount
+                && $bankAccount->is_active
+                && $this->hasCompleteBankSnapshot($bankAccount);
+            $paymentMethod = $isTransfer ? 'transfer' : 'cash';
+            $preview[$isTransfer ? 'transfer_count' : 'cash_count']++;
             $preview['eligible_rows'][] = [
                 'payroll_id' => $payroll->id,
                 'employee_name' => $payroll->employee_name,
                 'employee_number' => $payroll->employee_number,
                 'primary_unit_name' => $payroll->primary_unit_name,
                 'net_amount' => $this->money($payroll->net_amount),
+                'payment_method' => $paymentMethod,
             ];
+
+            if (! $isTransfer) {
+                $preview['cash_rows'][] = $this->row(
+                    $payroll->id,
+                    $payroll->employee_name,
+                    $payroll->employee_number,
+                    $payroll->primary_unit_name,
+                    'Belum memiliki rekening bank aktif dan lengkap. Pembayaran dilakukan secara tunai.',
+                );
+            }
 
             if (bccomp($this->money($payroll->net_amount), '0.00', 2) === 0) {
                 $preview['zero_net_count']++;
@@ -500,7 +523,7 @@ class PayrollFinalizationService
                 ->keyBy('id');
             $totals = $this->itemSnapshots($chunk);
             $employeeIds = $payrolls->pluck('employee_id')->filter()->map(fn (mixed $id): int => (int) $id)->all();
-            $bankAccounts = $this->activeBankAccounts($employeeIds, true);
+            $bankAccounts = $this->bankAccounts($employeeIds, true);
 
             foreach ($chunk as $payrollId) {
                 $payroll = $payrolls->get($payrollId);
@@ -513,9 +536,10 @@ class PayrollFinalizationService
                     continue;
                 }
 
-                $reason = $this->ineligibilityReason($payroll, $totals->get($payroll->id), $bankAccounts->get($payroll->employee_id), true);
+                $bankAccount = $bankAccounts->get($payroll->employee_id);
+                $reason = $this->ineligibilityReason($payroll, $totals->get($payroll->id));
                 $expectedVersion = $confirmationVersions[$payroll->id] ?? null;
-                $actualVersion = $this->confirmationVersion($payroll, $totals->get($payroll->id));
+                $actualVersion = $this->finalizationConfirmationVersion($payroll, $totals->get($payroll->id), $bankAccount);
 
                 if ($reason === null && (! is_string($expectedVersion) || ! hash_equals($actualVersion, $expectedVersion))) {
                     $reason = 'Data payroll berubah setelah konfirmasi. Periksa kembali sebelum finalisasi.';
@@ -535,23 +559,11 @@ class PayrollFinalizationService
                     continue;
                 }
 
-                $bankAccount = $bankAccounts->get($payroll->employee_id);
-
-                if (! $bankAccount instanceof EmployeeBankAccount) {
-                    $result['ineligible_count']++;
-                    $result['failed_count']++;
-                    $result['failed_rows'][] = $this->row(
-                        $payroll->id,
-                        $payroll->employee_name,
-                        $payroll->employee_number,
-                        $payroll->primary_unit_name,
-                        'Pegawai belum memiliki rekening bank aktif atau data rekening belum lengkap.',
-                    );
-
-                    continue;
-                }
-
-                $snapshot = $this->bankSnapshot($bankAccount);
+                $snapshot = $bankAccount instanceof EmployeeBankAccount
+                    && $bankAccount->is_active
+                    && $this->hasCompleteBankSnapshot($bankAccount)
+                        ? $this->bankSnapshot($bankAccount)
+                        : $this->cashSnapshot();
                 $payroll->forceFill([
                     'status' => PayrollStatus::Final,
                     'finalized_at' => now(),
@@ -559,7 +571,7 @@ class PayrollFinalizationService
                     'bank_name' => $snapshot['bank_name'],
                     'bank_account_number' => $snapshot['bank_account_number'],
                     'bank_account_holder_name' => $snapshot['bank_account_holder_name'],
-                    'bank_snapshot_at' => now(),
+                    'bank_snapshot_at' => $snapshot['bank_snapshot_at'],
                 ])->save();
 
                 $result['eligible_count']++;
@@ -821,7 +833,7 @@ class PayrollFinalizationService
      * @param  list<int>  $employeeIds
      * @return Collection<int,EmployeeBankAccount>
      */
-    private function activeBankAccounts(array $employeeIds, bool $forUpdate = false): Collection
+    private function bankAccounts(array $employeeIds, bool $forUpdate = false): Collection
     {
         if ($employeeIds === []) {
             return collect();
@@ -829,7 +841,6 @@ class PayrollFinalizationService
 
         $query = EmployeeBankAccount::query()
             ->whereIn('employee_id', $employeeIds)
-            ->where('is_active', true)
             ->orderBy('employee_id')
             ->orderBy('id');
 
@@ -838,11 +849,11 @@ class PayrollFinalizationService
         }
 
         return $query
-            ->get(['id', 'employee_id', 'bank_name', 'account_number', 'account_holder_name', 'is_active'])
+            ->get(['id', 'employee_id', 'bank_name', 'account_number', 'account_holder_name', 'is_active', 'updated_at'])
             ->keyBy('employee_id');
     }
 
-    private function ineligibilityReason(Payroll $payroll, ?object $totals, ?EmployeeBankAccount $bankAccount, bool $requireBank): ?string
+    private function ineligibilityReason(Payroll $payroll, ?object $totals): ?string
     {
         if ($payroll->status !== PayrollStatus::Draft || $payroll->payment_status !== PayrollPaymentStatus::Unpaid) {
             return 'Payroll bukan Draft/Belum Dibayar.';
@@ -861,14 +872,6 @@ class PayrollFinalizationService
 
         if (bccomp($netAmount, '0.00', 2) === -1) {
             return 'Gaji bersih bernilai negatif. Silakan koreksi gaji terlebih dahulu.';
-        }
-
-        if (! $requireBank) {
-            return null;
-        }
-
-        if (! $bankAccount instanceof EmployeeBankAccount || ! $this->hasCompleteBankSnapshot($bankAccount)) {
-            return 'Pegawai belum memiliki rekening bank aktif atau data rekening belum lengkap.';
         }
 
         return null;
@@ -925,11 +928,12 @@ class PayrollFinalizationService
             return 'Status publikasi payroll tidak konsisten. Periksa data payroll sebelum melanjutkan.';
         }
 
-        if ($payroll->finalized_at === null || $payroll->finalized_by === null || $payroll->bank_snapshot_at === null
-            || trim((string) ($payroll->bank_name ?? '')) === ''
-            || trim((string) ($payroll->bank_account_number ?? '')) === ''
-            || trim((string) ($payroll->bank_account_holder_name ?? '')) === '') {
-            return 'Snapshot finalisasi/rekening tidak lengkap. Periksa data payroll sebelum menandai dibayar.';
+        if ($payroll->finalized_at === null || $payroll->finalized_by === null) {
+            return 'Snapshot finalisasi tidak lengkap. Periksa data payroll sebelum menandai dibayar.';
+        }
+
+        if (! $this->hasValidFinalPaymentSnapshot($payroll)) {
+            return 'Snapshot metode pembayaran tidak valid. Periksa data payroll sebelum menandai dibayar.';
         }
 
         $earningsTotal = $this->money($totals?->earnings_total ?? '0.00');
@@ -958,7 +962,7 @@ class PayrollFinalizationService
     }
 
     /**
-     * @return array{bank_name:string,bank_account_number:string,bank_account_holder_name:string}
+     * @return array{bank_name:string,bank_account_number:string,bank_account_holder_name:string,bank_snapshot_at:mixed}
      */
     private function bankSnapshot(EmployeeBankAccount $bankAccount): array
     {
@@ -966,7 +970,51 @@ class PayrollFinalizationService
             'bank_name' => trim((string) $bankAccount->bank_name),
             'bank_account_number' => trim((string) $bankAccount->account_number),
             'bank_account_holder_name' => trim((string) $bankAccount->account_holder_name),
+            'bank_snapshot_at' => now(),
         ];
+    }
+
+    /** @return array{bank_name:null,bank_account_number:null,bank_account_holder_name:null,bank_snapshot_at:null} */
+    private function cashSnapshot(): array
+    {
+        return [
+            'bank_name' => null,
+            'bank_account_number' => null,
+            'bank_account_holder_name' => null,
+            'bank_snapshot_at' => null,
+        ];
+    }
+
+    private function hasValidFinalPaymentSnapshot(Payroll $payroll): bool
+    {
+        $values = [
+            $payroll->bank_name,
+            $payroll->bank_account_number,
+            $payroll->bank_account_holder_name,
+        ];
+        $isCash = collect($values)->every(fn (mixed $value): bool => $value === null)
+            && $payroll->bank_snapshot_at === null;
+        $isTransfer = collect($values)->every(fn (mixed $value): bool => is_string($value) && trim($value) !== '')
+            && $payroll->bank_snapshot_at !== null;
+
+        return $isCash || $isTransfer;
+    }
+
+    private function finalizationConfirmationVersion(Payroll $payroll, ?object $totals, ?EmployeeBankAccount $bankAccount): string
+    {
+        $payrollVersion = $this->confirmationVersion($payroll, $totals);
+        $bankPayload = $bankAccount instanceof EmployeeBankAccount
+            ? implode('|', [
+                $bankAccount->id,
+                $bankAccount->is_active ? '1' : '0',
+                (string) ($bankAccount->bank_name ?? ''),
+                (string) ($bankAccount->account_number ?? ''),
+                (string) ($bankAccount->account_holder_name ?? ''),
+                $bankAccount->updated_at?->format('Y-m-d H:i:s.u') ?? '',
+            ])
+            : 'no-bank-account';
+
+        return hash_hmac('sha256', $payrollVersion.'|'.$bankPayload, (string) config('app.key'));
     }
 
     /**

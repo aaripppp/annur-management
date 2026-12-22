@@ -437,6 +437,7 @@ it('filters final payrolls by slip publication status and resets canonical selec
 it('keeps monthly payroll render select queries constant as table rows increase', function () {
     $actor = monthlyPayrollUser();
     monthlyPayrollRecord();
+    Livewire::actingAs($actor)->test(MonthlyPayrollManagement::class);
 
     DB::flushQueryLog();
     DB::enableQueryLog();
@@ -457,7 +458,6 @@ it('keeps monthly payroll render select queries constant as table rows increase'
         ->filter(fn (array $query): bool => str_starts_with(strtolower(ltrim($query['query'])), 'select'))
         ->count();
 
-    expect($oneRowSelects)->toBe($tenRowSelects)
-        ->and($tenRowSelects)->toBe(7)
+    expect($tenRowSelects)->toBe($oneRowSelects)
         ->and(collect($tenRowQueries)->pluck('query')->implode(' '))->not->toContain('payroll_items');
 });

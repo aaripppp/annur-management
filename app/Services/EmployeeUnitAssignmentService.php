@@ -139,6 +139,41 @@ class EmployeeUnitAssignmentService
         });
     }
 
+    /**
+     * Resolve the current primary unit assignment for each employee on the
+     * given reference date (inclusive), in a single batch query.
+     *
+     * When multiple primary assignments match the same employee (defensive
+     * against overlapping data), the latest assignment (highest id) wins
+     * deterministically. Employees without an applicable primary assignment
+     * on that date are omitted from the result.
+     *
+     * @param  list<int>  $employeeIds
+     * @return Collection<int, EmployeeUnit>
+     */
+    public function currentPrimaryUnits(array $employeeIds, CarbonInterface|string $referenceDate): Collection
+    {
+        if ($employeeIds === []) {
+            return collect();
+        }
+
+        $date = $this->date($referenceDate);
+
+        return EmployeeUnit::query()
+            ->with('schoolUnit:id,code,name')
+            ->whereIn('employee_id', $employeeIds)
+            ->where('is_primary', true)
+            ->whereDate('effective_from', '<=', $date->toDateString())
+            ->where(function ($query) use ($date): void {
+                $query->whereNull('effective_until')
+                    ->orWhereDate('effective_until', '>', $date->toDateString());
+            })
+            ->orderBy('id')
+            ->get()
+            ->groupBy('employee_id')
+            ->map(fn (Collection $assignments): EmployeeUnit => $assignments->sortByDesc('id')->first());
+    }
+
     public function cancelMistakenSameDayAssignment(
         int $employeeId,
         int $assignmentId,

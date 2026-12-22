@@ -22,11 +22,6 @@ class PayrollFixService
 
     private const MAX_MONEY = '9999999999999.99';
 
-    /** @var array{report_total_hadir:int,report_total_izin:int,report_total_sakit:int,report_total_alfa:int,is_satpam:bool}|null */
-    private ?array $attendanceSummaryProjection = null;
-
-    public function __construct(private readonly AttendanceRecapService $attendanceRecapService) {}
-
     public function versionToken(PayrollItem $item): string
     {
         $payload = implode('|', [
@@ -73,12 +68,6 @@ class PayrollFixService
             'quantity' => $validatedQuantity,
             'amount' => $this->multiplyMoney($validatedQuantity, $rate),
         ];
-    }
-
-    /** @return array{report_total_hadir:int,report_total_izin:int,report_total_sakit:int,report_total_alfa:int,is_satpam:bool}|null */
-    public function attendanceSummaryProjection(): ?array
-    {
-        return $this->attendanceSummaryProjection;
     }
 
     /**
@@ -183,86 +172,11 @@ class PayrollFixService
      * @param  array<int,string>  $itemVersions
      * @return array{synced_count:int,changed_count:int}
      */
-    public function synchronizeAttendance(User $actor, int $payrollId, array $itemVersions): array
-    {
-        Gate::forUser($actor)->authorize('manage-payroll');
-        $this->attendanceSummaryProjection = null;
-        $reference = Payroll::query()->find($payrollId, [
-            'id',
-            'employee_id',
-            'period_year',
-            'period_month',
-        ]);
-
-        if (! $reference instanceof Payroll) {
-            throw ValidationException::withMessages([
-                'payroll' => 'Payroll tidak tersedia.',
-            ]);
-        }
-
-        $projection = $this->attendanceRecapService->employeeProjection(
-            $actor,
-            $reference->employee_id,
-            $reference->period_year,
-            $reference->period_month,
-        );
-
-        if ($projection === null || ! array_key_exists('report_total_hadir', $projection)) {
-            throw ValidationException::withMessages([
-                'payroll' => 'Rekap absensi pegawai pada periode payroll tidak ditemukan.',
-            ]);
-        }
-
-        $this->attendanceSummaryProjection = $this->compactAttendanceProjection($projection);
-        $quantity = $this->validatedQuantity((string) $projection['report_total_hadir']);
-
-        return DB::transaction(function () use ($payrollId, $quantity, $itemVersions): array {
-            $payroll = $this->lockedEditablePayroll($payrollId);
-            $items = $this->lockedPayrollItems($payroll->id);
-            $this->validateItemVersions($items, $itemVersions);
-            $attendanceItems = $items
-                ->filter(fn (PayrollItem $item): bool => $item->calculation_method === PayrollCalculationMethod::AttendanceQuantityXRate);
-            $changedCount = 0;
-
-            foreach ($attendanceItems as $item) {
-                $synchronized = $this->attendanceItemAttributes($item, $quantity);
-                $attributes = [];
-
-                if (bccomp($synchronized['quantity'], $this->normalizeStoredDecimal($item->quantity), 2) !== 0) {
-                    $attributes['quantity'] = $synchronized['quantity'];
-                }
-
-                if (bccomp($synchronized['amount'], $this->normalizeStoredDecimal($item->amount), 2) !== 0) {
-                    $attributes['amount'] = $synchronized['amount'];
-                }
-
-                if ($attributes !== []) {
-                    $item->update($attributes);
-                    $changedCount++;
-                }
-            }
-
-            if ($changedCount > 0) {
-                $this->recalculatePayroll($payroll->id);
-            }
-
-            return [
-                'synced_count' => $attendanceItems->count(),
-                'changed_count' => $changedCount,
-            ];
-        }, attempts: 3);
-    }
-
-    /**
-     * @param  array<int,string>  $itemVersions
-     * @return array{synced_count:int,changed_count:int}
-     */
     public function synchronizePayrollConfiguration(User $actor, int $payrollId, array $itemVersions): array
     {
         Gate::forUser($actor)->authorize('manage-payroll');
-        $this->attendanceSummaryProjection = null;
 
-        return DB::transaction(function () use ($actor, $payrollId, $itemVersions): array {
+        return DB::transaction(function () use ($payrollId, $itemVersions): array {
             $payroll = $this->lockedEditablePayroll($payrollId);
             $items = $this->lockedPayrollItems($payroll->id);
             $this->validateItemVersions($items, $itemVersions);
@@ -281,40 +195,12 @@ class PayrollFixService
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('payroll_component_id');
-            $itemsByComponent = $items->keyBy('payroll_component_id');
-            $requiresAttendanceProjection = $activeComponents->contains(function (PayrollComponent $component) use ($itemsByComponent): bool {
-                $item = $itemsByComponent->get($component->id);
-
-                return $component->calculation_method === PayrollCalculationMethod::AttendanceQuantityXRate
-                    && (! $item instanceof PayrollItem
-                        || $item->calculation_method !== PayrollCalculationMethod::AttendanceQuantityXRate);
-            });
-            $attendanceQuantity = null;
-
-            if ($requiresAttendanceProjection) {
-                $projection = $this->attendanceRecapService->employeeProjection(
-                    $actor,
-                    $payroll->employee_id,
-                    $payroll->period_year,
-                    $payroll->period_month,
-                );
-
-                if ($projection === null || ! array_key_exists('report_total_hadir', $projection)) {
-                    throw ValidationException::withMessages([
-                        'payroll' => 'Rekap absensi pegawai pada periode payroll tidak ditemukan.',
-                    ]);
-                }
-
-                $this->attendanceSummaryProjection = $this->compactAttendanceProjection($projection);
-                $attendanceQuantity = $this->validatedQuantity((string) $projection['report_total_hadir']);
-            }
-
             $changedCount = $this->synchronizeConfigurationSnapshot(
                 $payroll,
                 $items,
                 $components,
                 $configurations,
-                $attendanceQuantity,
+                null,
             );
 
             return [
@@ -424,21 +310,6 @@ class PayrollFixService
         }
 
         return $changedCount;
-    }
-
-    /**
-     * @param  array<string,mixed>  $projection
-     * @return array{report_total_hadir:int,report_total_izin:int,report_total_sakit:int,report_total_alfa:int,is_satpam:bool}
-     */
-    private function compactAttendanceProjection(array $projection): array
-    {
-        return [
-            'report_total_hadir' => max(0, (int) ($projection['report_total_hadir'] ?? 0)),
-            'report_total_izin' => max(0, (int) ($projection['report_total_izin'] ?? 0)),
-            'report_total_sakit' => max(0, (int) ($projection['report_total_sakit'] ?? 0)),
-            'report_total_alfa' => max(0, (int) ($projection['report_total_alfa'] ?? 0)),
-            'is_satpam' => ($projection['is_satpam'] ?? false) === true,
-        ];
     }
 
     /**

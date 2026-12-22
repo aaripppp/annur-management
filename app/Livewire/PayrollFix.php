@@ -107,14 +107,6 @@ class PayrollFix extends Component
         $this->authorize('manage-payroll');
     }
 
-    public function openAttendanceSyncConfirmation(): void
-    {
-        $this->authorize('manage-payroll');
-        $this->syncConfirmation = 'attendance';
-        $this->syncDiscardsUnsavedChanges = $this->hasUnsavedChanges();
-        $this->resetValidation();
-    }
-
     public function openPayrollSyncConfirmation(): void
     {
         $this->authorize('manage-payroll');
@@ -130,29 +122,6 @@ class PayrollFix extends Component
         $this->resetValidation();
     }
 
-    public function synchronizeAttendance(PayrollFixService $service): void
-    {
-        $this->authorize('manage-payroll');
-
-        if ($this->syncConfirmation !== 'attendance') {
-            throw ValidationException::withMessages([
-                'payroll' => 'Konfirmasi sinkronisasi Absensi diperlukan.',
-            ]);
-        }
-
-        $result = $service->synchronizeAttendance($this->actor(), $this->payrollId, $this->itemVersions);
-        $this->applyAttendanceProjection($service->attendanceSummaryProjection());
-        $this->refreshAfterSynchronization($service);
-        $message = $result['synced_count'] === 0
-            ? 'Tidak ada komponen berbasis absensi pada payroll ini.'
-            : 'Absensi payroll berhasil disinkronkan.';
-        $this->dispatch(
-            'annur-toast',
-            message: $message,
-            type: $result['synced_count'] === 0 ? 'info' : 'success',
-        );
-    }
-
     public function synchronizePayrollConfiguration(PayrollFixService $service): void
     {
         $this->authorize('manage-payroll');
@@ -164,7 +133,6 @@ class PayrollFix extends Component
         }
 
         $service->synchronizePayrollConfiguration($this->actor(), $this->payrollId, $this->itemVersions);
-        $this->applyAttendanceProjection($service->attendanceSummaryProjection());
         $this->refreshAfterSynchronization($service);
         $this->dispatch(
             'annur-toast',

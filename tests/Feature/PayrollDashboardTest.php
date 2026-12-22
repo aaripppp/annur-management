@@ -85,6 +85,10 @@ it('aggregates selected-period statistics and yearly history without including d
     payrollDashboardPayroll($unitA, 2026, 4, [
         'payment_status' => PayrollPaymentStatus::Paid,
         'net_amount' => '200.00',
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
     ]);
     payrollDashboardPayroll($unitA, 2026, 4, [
         'payment_status' => PayrollPaymentStatus::Unpaid,

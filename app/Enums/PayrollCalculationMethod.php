@@ -41,4 +41,9 @@ enum PayrollCalculationMethod: string
             self::ManualQuantityXRate,
         ], true);
     }
+
+    public function supportsTuInput(): bool
+    {
+        return $this->usesQuantity() || $this === self::ManualMonthlyAmount;
+    }
 }

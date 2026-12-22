@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\PayrollCalculationMethod;
 use App\Enums\PayrollComponentType;
 use App\Enums\PayrollPaymentStatus;
 use App\Enums\PayrollStatus;
@@ -68,7 +69,7 @@ class PayrollQuantityInputService
     }
 
     /**
-     * @param  list<array{item_id:int,quantity:mixed,version:string}>  $changes
+     * @param  list<array{item_id:int,quantity?:mixed,amount?:mixed,version:string}>  $changes
      * @return array{changed_count:int}
      */
     public function save(User $actor, array $changes): array
@@ -80,12 +81,15 @@ class PayrollQuantityInputService
         }
 
         foreach ($changes as $change) {
-            if (array_diff(array_keys($change), ['item_id', 'quantity', 'version']) !== []
+            $hasQuantity = array_key_exists('quantity', $change);
+            $hasAmount = array_key_exists('amount', $change);
+
+            if (array_diff(array_keys($change), ['item_id', 'quantity', 'amount', 'version']) !== []
                 || ! array_key_exists('item_id', $change)
-                || ! array_key_exists('quantity', $change)
-                || ! array_key_exists('version', $change)) {
+                || ! array_key_exists('version', $change)
+                || $hasQuantity === $hasAmount) {
                 throw ValidationException::withMessages([
-                    'quantities' => 'Payload input quantity tidak valid.',
+                    'quantities' => 'Payload input payroll tidak valid.',
                 ]);
             }
         }
@@ -136,9 +140,12 @@ class PayrollQuantityInputService
                 $item = $items->get($itemId);
                 $change = $changesByItemId->get($itemId);
 
-                if (! $item instanceof PayrollItem || ! is_array($change) || ! $item->tu_can_input_quantity) {
+                if (! $item instanceof PayrollItem
+                    || ! is_array($change)
+                    || ! $item->tu_can_input_quantity
+                    || ! $item->calculation_method->supportsTuInput()) {
                     throw ValidationException::withMessages([
-                        'quantities' => 'Komponen payroll tidak diizinkan untuk input quantity.',
+                        'quantities' => 'Komponen payroll tidak diizinkan untuk input TU.',
                     ]);
                 }
 
@@ -156,7 +163,33 @@ class PayrollQuantityInputService
                     ]);
                 }
 
-                $quantity = $this->validatedQuantity($change['quantity'] ?? null);
+                if ($item->calculation_method === PayrollCalculationMethod::ManualMonthlyAmount) {
+                    if (! array_key_exists('amount', $change)) {
+                        throw ValidationException::withMessages([
+                            'quantities' => 'Komponen Nominal Manual harus diisi menggunakan nominal.',
+                        ]);
+                    }
+
+                    $amount = $this->validatedAmount($change['amount']);
+
+                    if (bccomp($amount, $this->normalizeStoredDecimal($item->amount), 2) === 0) {
+                        continue;
+                    }
+
+                    $item->update(['amount' => $amount]);
+                    $changedPayrollIds[$item->payroll_id] = true;
+                    $changedCount++;
+
+                    continue;
+                }
+
+                if (! array_key_exists('quantity', $change)) {
+                    throw ValidationException::withMessages([
+                        'quantities' => 'Komponen berbasis quantity harus diisi menggunakan quantity.',
+                    ]);
+                }
+
+                $quantity = $this->validatedQuantity($change['quantity']);
 
                 if (bccomp($quantity, $this->normalizeStoredDecimal($item->quantity), 2) === 0) {
                     continue;
@@ -233,6 +266,20 @@ class PayrollQuantityInputService
         }
 
         return $rate;
+    }
+
+    private function validatedAmount(mixed $value): string
+    {
+        $amount = is_int($value) || is_string($value) ? trim((string) $value) : '';
+
+        if (! preg_match('/^(?:0|[1-9]\d{0,12})(?:\.\d{1,2})?$/', $amount)
+            || bccomp($amount, self::MAX_MONEY, 2) === 1) {
+            throw ValidationException::withMessages([
+                'quantities' => 'Nominal harus nonnegatif dan maksimal memiliki 2 angka desimal.',
+            ]);
+        }
+
+        return bcadd($amount, '0', 2);
     }
 
     private function multiplyMoney(string $quantity, string $rate): string

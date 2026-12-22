@@ -52,28 +52,44 @@ class StudentExamEligibilityService
     /**
      * @param  Collection<int, StudentExamRequirement>  $requirements
      * @param  Collection<int, Student>  $students
+     * @param  Collection<int, StudentAcademicEnrollment>|null  $enrollmentsByStudentId
      * @return array<int, array<string, mixed>>
      */
-    public function criteriaSummaries(AcademicYear $academicYear, Collection $requirements, Collection $students): array
+    public function criteriaSummaries(AcademicYear $academicYear, Collection $requirements, Collection $students, ?Collection $enrollmentsByStudentId = null): array
     {
         $this->loadRequirementRelations($requirements);
 
-        return $this->evaluateStudents($academicYear, $requirements, $students, false, 'Kriteria Kelayakan Aktif');
+        return $this->evaluateStudents($academicYear, $requirements, $students, false, 'Kriteria Kelayakan Aktif', $enrollmentsByStudentId);
     }
 
     /**
      * @param  Collection<int, StudentExamRequirement>  $requirements
-     * @return array<string, mixed>
+     * @param  Collection<int, Student>  $students
+     * @param  Collection<int, StudentAcademicEnrollment>|null  $enrollmentsByStudentId
+     * @return array<int, array<string, mixed>>
      */
-    public function evaluateCriteria(AcademicYear $academicYear, Collection $requirements, Student $student): array
+    public function criteriaDetails(AcademicYear $academicYear, Collection $requirements, Collection $students, ?Collection $enrollmentsByStudentId = null): array
     {
         $this->loadRequirementRelations($requirements);
 
-        return $this->evaluateStudents($academicYear, $requirements, collect([$student]), true, 'Kriteria Kelayakan Aktif')[$student->id];
+        return $this->evaluateStudents($academicYear, $requirements, $students, true, 'Kriteria Kelayakan Aktif', $enrollmentsByStudentId);
+    }
+
+    /**
+     * @param  Collection<int, StudentExamRequirement>  $requirements
+     * @param  Collection<int, StudentAcademicEnrollment>|null  $enrollmentsByStudentId
+     * @return array<string, mixed>
+     */
+    public function evaluateCriteria(AcademicYear $academicYear, Collection $requirements, Student $student, ?Collection $enrollmentsByStudentId = null): array
+    {
+        $this->loadRequirementRelations($requirements);
+
+        return $this->evaluateStudents($academicYear, $requirements, collect([$student]), true, 'Kriteria Kelayakan Aktif', $enrollmentsByStudentId)[$student->id];
     }
 
     /**
      * @param  Collection<int, Student>  $students
+     * @param  Collection<int, StudentAcademicEnrollment>|null  $enrollmentsByStudentId
      * @return array<int, array<string, mixed>>
      */
     private function evaluateStudents(
@@ -82,6 +98,7 @@ class StudentExamEligibilityService
         Collection $students,
         bool $includeDetails,
         string $contextName,
+        ?Collection $enrollmentsByStudentId = null,
     ): array {
         $studentIds = $students->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
 
@@ -106,12 +123,34 @@ class StudentExamEligibilityService
             ->unique()
             ->values()
             ->all();
-        $enrollments = StudentAcademicEnrollment::query()
-            ->where('academic_year_id', $academicYear->id)
-            ->whereIn('student_id', $studentIds)
-            ->with('schoolClass')
-            ->get()
-            ->keyBy('student_id');
+        $enrollments = $enrollmentsByStudentId instanceof Collection
+            ? $enrollmentsByStudentId
+            : StudentAcademicEnrollment::query()
+                ->where('academic_year_id', $academicYear->id)
+                ->whereIn('student_id', $studentIds)
+                ->with('schoolClass')
+                ->get()
+                ->keyBy('student_id');
+
+        $enrollments = $enrollments
+            ->filter(fn ($enrollment): bool => $enrollment instanceof StudentAcademicEnrollment)
+            ->keyBy(fn (StudentAcademicEnrollment $enrollment): int => (int) $enrollment->student_id);
+
+        $missingEnrollmentStudentIds = collect($studentIds)
+            ->diff($enrollments->keys()->map(fn ($id): int => (int) $id))
+            ->values()
+            ->all();
+
+        if ($missingEnrollmentStudentIds !== []) {
+            $loadedEnrollments = StudentAcademicEnrollment::query()
+                ->where('academic_year_id', $academicYear->id)
+                ->whereIn('student_id', $missingEnrollmentStudentIds)
+                ->with('schoolClass')
+                ->get()
+                ->keyBy('student_id');
+
+            $enrollments = $enrollments->union($loadedEnrollments);
+        }
         $levels = $requirements->pluck('school_level')->map(
             fn (SchoolLevel $level): string => $level->value
         )->unique()->values()->all();

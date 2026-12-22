@@ -5,13 +5,13 @@
             <p class="mt-1 text-body-md text-on-surface-variant">Generate dan pantau transaksi penggajian pegawai berdasarkan periode absensi.</p>
         </div>
         <div class="flex flex-wrap items-center gap-3">
-            <button type="button" wire:click="openAttendanceSyncConfirmation" wire:loading.attr="disabled" wire:target="openAttendanceSyncConfirmation,synchronizeAttendance" data-testid="monthly-sync-attendance" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl border border-primary px-5 py-2.5 font-label-lg text-primary hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-60">
-                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">sync</span>
-                <span>Sinkronisasi Absensi</span>
-            </button>
             <button type="button" wire:click="openPayrollSyncConfirmation" wire:loading.attr="disabled" wire:target="openPayrollSyncConfirmation,synchronizePayrollConfiguration" data-testid="monthly-sync-payroll" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl border border-primary px-5 py-2.5 font-label-lg text-primary hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-60">
                 <span class="material-symbols-outlined text-[20px]" aria-hidden="true">layers</span>
                 <span>Sinkronisasi Payroll</span>
+            </button>
+            <button type="button" wire:click="openUnitSyncConfirmation" wire:loading.attr="disabled" wire:target="openUnitSyncConfirmation,synchronizeUnits" data-testid="monthly-sync-unit" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl border border-primary px-5 py-2.5 font-label-lg text-primary hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-60">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">apartment</span>
+                <span>Sinkronisasi Unit</span>
             </button>
             <button type="button" wire:click="openGenerateConfirmation" wire:loading.attr="disabled" data-testid="open-generate-payroll" class="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-label-lg text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
                 <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_card</span>
@@ -200,7 +200,7 @@
         @endif
 
         <div class="max-w-full overflow-x-auto">
-            <table class="w-full min-w-[1360px] text-left">
+            <table class="w-full min-w-[1480px] text-left">
                 <thead class="border-b border-outline-variant bg-surface-container-low">
                     <tr class="text-label-sm uppercase tracking-wider text-on-surface-variant">
                         <th class="w-16 px-4 py-3 text-center">No</th>
@@ -213,6 +213,7 @@
                         <th class="px-5 py-3 text-right">Total Potongan</th>
                         <th class="px-5 py-3 text-right">Gaji Bersih</th>
                         <th class="min-w-40 px-5 py-3 text-center">Status Penggajian</th>
+                        <th class="min-w-40 px-5 py-3 text-center">Metode Pembayaran</th>
                         <th class="min-w-44 px-5 py-3 text-center">Status Pembayaran</th>
                         <th class="min-w-36 px-5 py-3 text-center">Status Slip</th>
                         <th class="w-32 min-w-32 px-4 py-3 text-center">Aksi</th>
@@ -232,6 +233,15 @@
                             <td class="whitespace-nowrap px-5 py-4 text-right font-numeric-data text-on-surface">{{ $this->formatMoney($payroll->total_deductions) }}</td>
                             <td class="whitespace-nowrap px-5 py-4 text-right font-numeric-data font-semibold text-on-surface">{{ $this->formatMoney($payroll->net_amount) }}</td>
                             <td class="min-w-40 px-5 py-4 text-center"><span class="inline-flex min-h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-1 text-label-sm leading-none {{ $payroll->status === \App\Enums\PayrollStatus::Draft ? 'bg-surface-container-high text-on-surface-variant' : 'bg-primary-fixed text-on-primary-fixed' }}">{{ $payroll->status === \App\Enums\PayrollStatus::Draft ? 'Draft' : 'Final' }}</span></td>
+                            <td class="min-w-40 px-5 py-4 text-center" data-testid="payroll-payment-method-{{ $payroll->id }}">
+                                @php($paymentMethod = $paymentMethods[$payroll->id] ?? 'Snapshot Tidak Valid')
+                                <span @class([
+                                    'inline-flex min-h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-1 text-label-sm leading-none',
+                                    'bg-secondary-container text-on-secondary-container' => $paymentMethod === 'Transfer Bank',
+                                    'bg-surface-container-high text-on-surface' => $paymentMethod === 'Tunai',
+                                    'bg-error-container text-on-error-container' => $paymentMethod === 'Snapshot Tidak Valid',
+                                ])>{{ $paymentMethod }}</span>
+                            </td>
                             <td class="min-w-44 px-5 py-4 text-center"><span class="inline-flex min-h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-1 text-label-sm leading-none {{ $payroll->payment_status === \App\Enums\PayrollPaymentStatus::Paid ? 'bg-primary-fixed text-on-primary-fixed' : 'bg-error-container text-on-error-container' }}">{{ $payroll->payment_status === \App\Enums\PayrollPaymentStatus::Paid ? 'Sudah Dibayar' : 'Belum Dibayar' }}</span></td>
                             <td class="min-w-36 px-5 py-4 text-center" data-testid="payroll-publication-status-{{ $payroll->id }}">
                                 @if ($payroll->status === \App\Enums\PayrollStatus::Draft)
@@ -264,7 +274,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="11" class="px-5 py-12 text-center text-on-surface-variant">
+                            <td colspan="12" class="px-5 py-12 text-center text-on-surface-variant">
                                 @if (! $hasPayrollForPeriod)
                                     <p class="font-label-lg text-on-surface">Belum ada penggajian pada periode ini.</p>
                                     <p class="mt-1 text-body-sm">Gunakan tombol Generate Gaji untuk membuat transaksi penggajian.</p>
@@ -354,11 +364,24 @@
                         <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Total gaji bersih eligible</dt><dd data-testid="finalize-preview-net" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ $this->formatMoney($finalizePreview['total_net_amount'] ?? '0.00') }}</dd></div>
                         <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Pegawai terpilih</dt><dd data-testid="finalize-preview-selected" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($finalizePreview['selected_count'] ?? 0), 0, ',', '.') }}</dd></div>
                         <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Eligible / Tidak eligible</dt><dd class="mt-1 font-numeric-data text-title-lg text-on-surface"><span data-testid="finalize-preview-eligible">{{ number_format((int) ($finalizePreview['eligible_count'] ?? 0), 0, ',', '.') }}</span> / <span data-testid="finalize-preview-ineligible">{{ number_format((int) ($finalizePreview['ineligible_count'] ?? 0), 0, ',', '.') }}</span></dd></div>
+                        <div class="rounded-lg bg-secondary-container p-3"><dt class="text-label-sm text-on-secondary-container">Transfer Bank</dt><dd data-testid="finalize-preview-transfer-count" class="mt-1 font-numeric-data text-title-lg text-on-secondary-container">{{ number_format((int) ($finalizePreview['transfer_count'] ?? 0), 0, ',', '.') }}</dd></div>
+                        <div class="rounded-lg bg-surface-container-high p-3"><dt class="text-label-sm text-on-surface-variant">Tunai</dt><dd data-testid="finalize-preview-cash-count" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($finalizePreview['cash_count'] ?? 0), 0, ',', '.') }}</dd></div>
                     </dl>
 
                     @if ((int) ($finalizePreview['zero_net_count'] ?? 0) > 0)
                         <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-body-sm text-amber-900" data-testid="finalize-preview-zero-warning">
                             Terdapat {{ number_format((int) $finalizePreview['zero_net_count'], 0, ',', '.') }} payroll dengan gaji bersih Rp 0. Payroll ini tetap boleh difinalisasi.
+                        </div>
+                    @endif
+
+                    @if (($finalizePreview['cash_rows'] ?? []) !== [])
+                        <div class="rounded-lg border border-outline-variant bg-surface-container-low px-4 py-3 text-body-sm text-on-surface" data-testid="finalize-preview-cash-list">
+                            <p class="font-label-md">Informasi Pembayaran Tunai</p>
+                            <ul class="mt-2 max-h-40 space-y-2 overflow-y-auto">
+                                @foreach ($finalizePreview['cash_rows'] as $row)
+                                    <li wire:key="finalize-cash-{{ $row['payroll_id'] }}"><span class="font-label-md">{{ $row['employee_name'] }}</span><br><span class="text-on-surface-variant">{{ $row['reason'] }}</span></li>
+                                @endforeach
+                            </ul>
                         </div>
                     @endif
 
@@ -373,7 +396,7 @@
                         </div>
                     @endif
 
-                    <p class="rounded-lg bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">Setelah finalisasi, nominal gaji dan data rekening akan dikunci. Payroll dapat dikembalikan ke Draft selama belum dibayar.</p>
+                    <p class="rounded-lg bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">Setelah finalisasi, nominal gaji dan metode pembayaran akan dikunci. Payroll dapat dikembalikan ke Draft selama belum dibayar.</p>
 
                     @error('selectedPayrolls')<p class="text-body-sm text-error">{{ $message }}</p>@enderror
 
@@ -614,11 +637,12 @@
                         </div>
                         <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Pegawai terpilih</dt><dd data-testid="bank-transfer-preview-selected" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($bankTransferExportPreview['selected_count'] ?? 0), 0, ',', '.') }}</dd></div>
                         <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Akan diexport / Tidak eligible</dt><dd class="mt-1 font-numeric-data text-title-lg text-on-surface"><span data-testid="bank-transfer-preview-export-count">{{ number_format((int) ($bankTransferExportPreview['export_count'] ?? 0), 0, ',', '.') }}</span> / <span data-testid="bank-transfer-preview-ineligible-count">{{ number_format((int) ($bankTransferExportPreview['ineligible_count'] ?? 0), 0, ',', '.') }}</span></dd></div>
+                        <div class="rounded-lg bg-surface-container-high p-3 sm:col-span-2"><dt class="text-label-sm text-on-surface-variant">Payroll Tunai dilewati</dt><dd data-testid="bank-transfer-preview-cash-skipped" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($bankTransferExportPreview['cash_skipped_count'] ?? 0), 0, ',', '.') }}</dd></div>
                         <div class="rounded-lg bg-surface-container-low p-3 sm:col-span-2"><dt class="text-label-sm text-on-surface-variant">Total nominal export</dt><dd data-testid="bank-transfer-preview-net" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ $this->formatMoney($bankTransferExportPreview['total_net_amount'] ?? '0.00') }}</dd></div>
                     </dl>
 
                     @if (($bankTransferExportPreview['ineligible_reasons'] ?? []) !== [])
-                        <div class="rounded-lg border border-error/20 bg-error-container/30 px-4 py-3 text-body-sm text-on-error-container" data-testid="bank-transfer-preview-ineligible-reasons">
+                        <div class="rounded-lg border border-outline-variant bg-surface-container-low px-4 py-3 text-body-sm text-on-surface" data-testid="bank-transfer-preview-ineligible-reasons">
                             <p class="font-label-md">Payroll yang tidak memenuhi syarat:</p>
                             <ul class="mt-2 space-y-1">
                                 @foreach ($bankTransferExportPreview['ineligible_reasons'] as $index => $reason)

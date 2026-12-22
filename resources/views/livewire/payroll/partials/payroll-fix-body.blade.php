@@ -59,11 +59,6 @@
 
 @if ($isEditable)
     <div class="flex flex-col gap-2 sm:flex-row sm:items-center" data-testid="payroll-sync-actions">
-        <button type="button" wire:click="openAttendanceSyncConfirmation" wire:loading.attr="disabled" wire:target="synchronizeAttendance" class="inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-primary px-4 py-2 font-label-md text-primary hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-60">
-            <span wire:loading.remove wire:target="synchronizeAttendance" class="material-symbols-outlined text-[19px]" aria-hidden="true">sync</span>
-            <span wire:loading wire:target="synchronizeAttendance" class="material-symbols-outlined animate-spin text-[19px]" aria-hidden="true">progress_activity</span>
-            <span>Sinkronisasi Absensi</span>
-        </button>
         <button type="button" wire:click="openPayrollSyncConfirmation" wire:loading.attr="disabled" wire:target="synchronizePayrollConfiguration" class="inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-primary px-4 py-2 font-label-md text-primary hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-60">
             <span wire:loading.remove wire:target="synchronizePayrollConfiguration" class="material-symbols-outlined text-[19px]" aria-hidden="true">layers</span>
             <span wire:loading wire:target="synchronizePayrollConfiguration" class="material-symbols-outlined animate-spin text-[19px]" aria-hidden="true">progress_activity</span>

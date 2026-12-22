@@ -9,6 +9,7 @@ use App\Models\PaymentType;
 use App\Models\SchoolClass;
 use App\Models\Student;
 use App\Models\StudentAcademicEnrollment;
+use App\Models\StudentCategory;
 use App\Models\StudentEligibilityConfig;
 use App\Models\StudentExamRequirement;
 use App\Services\StudentExamEligibilityService;
@@ -43,6 +44,9 @@ class StudentExamEligibility extends Component
     #[Url(as: 'tahun')]
     public string $yearlyAcademicYearId = '';
 
+    #[Url(as: 'kategori')]
+    public string $filterCategory = '';
+
     public bool $isRequirementModalOpen = false;
 
     #[Locked]
@@ -68,11 +72,6 @@ class StudentExamEligibility extends Component
 
     /** @var array<string, array{requirement_id: int, enabled: bool, percentage: string}> */
     public array $pooledRequirements = [];
-
-    public bool $isDetailModalOpen = false;
-
-    /** @var array<string, mixed> */
-    public array $detail = [];
 
     /** @var array<int, string> Query-string param names explicitly present in the page URL. */
     #[Locked]
@@ -117,6 +116,12 @@ class StudentExamEligibility extends Component
         $this->persistExamFilters();
     }
 
+    public function updatedFilterCategory(): void
+    {
+        $this->resetPage();
+        $this->persistExamFilters();
+    }
+
     public function updatedYearlyAcademicYearId(): void
     {
         $this->resetPage();
@@ -129,6 +134,7 @@ class StudentExamEligibility extends Component
         $this->filterLevel = '';
         $this->filterClassId = '';
         $this->filterStatus = '';
+        $this->filterCategory = '';
         $this->resetPage();
         $this->persistExamFilters();
     }
@@ -151,6 +157,10 @@ class StudentExamEligibility extends Component
 
         if (! in_array('status', $this->explicitFilterKeys, true) && array_key_exists('status', $saved)) {
             $this->filterStatus = $saved['status'];
+        }
+
+        if (! in_array('kategori', $this->explicitFilterKeys, true) && array_key_exists('kategori', $saved)) {
+            $this->filterCategory = $saved['kategori'];
         }
 
         if (! in_array('tahun', $this->explicitFilterKeys, true) && array_key_exists('tahun', $saved)) {
@@ -388,30 +398,10 @@ class StudentExamEligibility extends Component
         session()->flash('success', "Kriteria jenjang {$schoolLevel->value} berhasil dikembalikan ke pengaturan default.");
     }
 
-    public function showDetail(int $studentId): void
-    {
-        $academicYear = $this->evaluationAcademicYear();
-        $student = Student::query()->find($studentId);
-        $requirements = $this->criteriaRequirements();
-
-        if (! $academicYear || ! $student || $requirements->where('is_active', true)->isEmpty()) {
-            return;
-        }
-
-        $this->detail = app(StudentExamEligibilityService::class)->evaluateCriteria($academicYear, $requirements, $student);
-        $this->isDetailModalOpen = true;
-    }
-
-    public function closeDetailModal(): void
-    {
-        $this->isDetailModalOpen = false;
-        $this->detail = [];
-    }
-
     public function render(): View
     {
         $activeAcademicYear = AcademicYear::active();
-        $academicYear = $this->evaluationAcademicYear();
+        $academicYear = $this->evaluationAcademicYear($activeAcademicYear);
         $configurations = StudentEligibilityConfig::query()
             ->with(['requirements.paymentType', 'requirements.pooledPaymentTypes'])
             ->get()
@@ -427,12 +417,25 @@ class StudentExamEligibility extends Component
 
         if ($academicYear) {
             $query = Student::query()
+                ->select([
+                    'students.id',
+                    'students.nama_lengkap',
+                    'students.nis',
+                    'students.class_id',
+                    'students.status',
+                    'students.entry_date',
+                    'students.created_at',
+                ])
                 ->whereHas('enrollments', fn ($enrollmentQuery) => $enrollmentQuery
                     ->where('academic_year_id', $academicYear->id)
                     ->where('status', 'active'))
-                ->with(['enrollments' => fn ($enrollmentQuery) => $enrollmentQuery
-                    ->where('academic_year_id', $academicYear->id)
-                    ->with('schoolClass')]);
+                ->with([
+                    'categories',
+                    'enrollments' => fn ($enrollmentQuery) => $enrollmentQuery
+                        ->where('academic_year_id', $academicYear->id)
+                        ->where('status', 'active')
+                        ->with('schoolClass:id,name,level'),
+                ]);
 
             if ($this->search !== '') {
                 $search = '%'.$this->search.'%';
@@ -458,13 +461,32 @@ class StudentExamEligibility extends Component
                     ->where('school_class_id', $this->filterClassId));
             }
 
+            $this->filterCategory = $this->normalizedFilterCategory();
+
+            if ($this->filterCategory !== '' && $this->filterCategory !== 'normal') {
+                $categoryCode = $this->filterCategory;
+                $query->whereHas('categories', fn ($categoryQuery) => $categoryQuery
+                    ->where('student_categories.code', $categoryCode)
+                    ->where('student_categories.is_active', true));
+            } elseif ($this->filterCategory === 'normal') {
+                $query->whereDoesntHave('categories');
+            }
+
             $students = $query->orderBy('nama_lengkap')->get();
 
             if ($hasActiveCriteria) {
+                $enrollmentsByStudentId = $students
+                    ->mapWithKeys(function (Student $student): array {
+                        $enrollment = $student->enrollments->first();
+
+                        return $enrollment ? [$student->id => $enrollment] : [];
+                    });
+
                 $summaries = collect(app(StudentExamEligibilityService::class)->criteriaSummaries(
                     $academicYear,
                     $criteriaRequirements,
                     $students,
+                    $enrollmentsByStudentId,
                 ))->keyBy('student_id');
             }
 
@@ -519,8 +541,13 @@ class StudentExamEligibility extends Component
                 ->keyBy(fn (StudentExamRequirement $requirement): string => $requirement->billing_frequency->value)
             : collect();
         $configuredCounts = collect(SchoolLevel::cases())->mapWithKeys(fn (SchoolLevel $level): array => [
-            $level->value => $configurations->get($level->value)?->activeRequirementCount() ?? 0,
+            $level->value => $configurations->get($level->value)?->requirements?->where('is_active', true)->count() ?? 0,
         ]);
+
+        $categories = StudentCategory::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'code']);
 
         return view('livewire.student-exam-eligibility', [
             'academicYear' => $academicYear,
@@ -529,6 +556,7 @@ class StudentExamEligibility extends Component
             'summaries' => $summaries,
             'summaryCounts' => $summaryCounts,
             'classes' => $classes,
+            'categories' => $categories,
             'levels' => SchoolLevel::cases(),
             'requirementOptions' => $requirementOptions,
             'pooledRequirementGroups' => $pooledRequirementGroups,
@@ -546,12 +574,16 @@ class StudentExamEligibility extends Component
             ->get();
     }
 
-    private function evaluationAcademicYear(): ?AcademicYear
+    private function evaluationAcademicYear(?AcademicYear $activeAcademicYear = null): ?AcademicYear
     {
-        $activeAcademicYear = AcademicYear::active();
+        $activeAcademicYear ??= AcademicYear::active();
 
         if (! $activeAcademicYear) {
             return null;
+        }
+
+        if ($this->yearlyAcademicYearId === '' || (int) $this->yearlyAcademicYearId === $activeAcademicYear->id) {
+            return $activeAcademicYear;
         }
 
         return AcademicYear::query()->find((int) $this->yearlyAcademicYearId) ?? $activeAcademicYear;
@@ -603,6 +635,7 @@ class StudentExamEligibility extends Component
             jenjang: $this->filterLevel,
             kelas: $this->filterClassId,
             status: $this->filterStatus,
+            kategori: $this->filterCategory,
             tahun: $this->yearlyAcademicYearId);
     }
 
@@ -645,6 +678,16 @@ class StudentExamEligibility extends Component
             }
         }
 
+        if (array_key_exists('kategori', $filters)) {
+            $category = (string) $filters['kategori'];
+
+            if ($category === '' || $category === 'normal') {
+                $saved['kategori'] = $category;
+            } elseif (StudentCategory::query()->where('code', $category)->where('is_active', true)->exists()) {
+                $saved['kategori'] = $category;
+            }
+        }
+
         if (array_key_exists('tahun', $filters)) {
             $yearId = (string) $filters['tahun'];
 
@@ -676,5 +719,18 @@ class StudentExamEligibility extends Component
         $level = SchoolLevel::tryFrom($levelValue);
 
         return $level !== null && in_array($class->level, $level->classLevels(), true);
+    }
+
+    private function normalizedFilterCategory(): string
+    {
+        if ($this->filterCategory === '' || $this->filterCategory === 'normal') {
+            return $this->filterCategory;
+        }
+
+        if (StudentCategory::query()->where('code', $this->filterCategory)->where('is_active', true)->exists()) {
+            return $this->filterCategory;
+        }
+
+        return '';
     }
 }

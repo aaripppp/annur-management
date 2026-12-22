@@ -108,6 +108,26 @@ it('publishes individual and mass final payrolls regardless of payment or zero n
         ->and($item->fresh()->getRawOriginal())->toBe($itemBefore);
 });
 
+it('publishes a finalized cash payroll without requiring a bank snapshot', function () {
+    $actor = pspUser(User::ROLE_ADMIN_PAYROLL);
+    $unit = SchoolUnit::factory()->create();
+    $cashPayroll = pspPayroll($unit, [
+        'finalized_by' => $actor->id,
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
+    ]);
+    $service = app(PayrollSlipPublicationService::class);
+    $preview = $service->preview($actor, [$cashPayroll->id]);
+    $result = $service->publish($actor, [$cashPayroll->id], $preview['versions']);
+
+    expect($preview['eligible_count'])->toBe(1)
+        ->and($result['published_count'])->toBe(1)
+        ->and($cashPayroll->fresh()->published_at)->not->toBeNull()
+        ->and($cashPayroll->fresh()->bank_snapshot_at)->toBeNull();
+});
+
 it('supports partial eligibility and reports draft, missing, published, and inconsistent rows', function () {
     $actor = pspUser();
     $publisher = pspUser();

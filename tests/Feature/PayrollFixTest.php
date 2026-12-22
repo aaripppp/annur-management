@@ -768,56 +768,7 @@ it('shows a safe zero fallback when the attendance projection is unavailable', f
         ->assertSet('attendanceSummaryAvailable', false);
 });
 
-it('refreshes the attendance summary from the projection already used by attendance synchronization', function () {
-    $payroll = payrollFixPayroll(payrollFixUnit());
-    $item = payrollFixItem($payroll, 'Kehadiran', [
-        'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
-        'quantity' => '1.00',
-        'rate' => '50000.00',
-        'amount' => '50000.00',
-    ]);
-    $recapService = Mockery::mock(AttendanceRecapService::class);
-    $recapService->shouldReceive('employeeProjection')
-        ->twice()
-        ->andReturn(
-            [
-                'is_satpam' => false,
-                'report_total_hadir' => 1,
-                'report_total_izin' => 0,
-                'report_total_sakit' => 0,
-                'report_total_alfa' => 0,
-            ],
-            [
-                'is_satpam' => true,
-                'report_total_hadir' => 4,
-                'report_total_izin' => 2,
-                'report_total_sakit' => 1,
-                'report_total_alfa' => 3,
-            ],
-        );
-    app()->instance(AttendanceRecapService::class, $recapService);
-
-    Livewire::actingAs(payrollFixUser(User::ROLE_ADMIN_PAYROLL))
-        ->test(PayrollFix::class, ['payroll' => $payroll, 'modal' => true])
-        ->assertSet('attendanceSummary.hadir', 1)
-        ->call('openAttendanceSyncConfirmation')
-        ->call('synchronizeAttendance')
-        ->assertHasNoErrors()
-        ->assertSet('attendanceSummary', [
-            'hadir' => 4,
-            'izin' => 2,
-            'sakit' => 1,
-            'alfa' => 3,
-        ])
-        ->assertSet('attendanceIsSatpam', true)
-        ->assertSet('attendanceUnit', 'Sesi')
-        ->assertSet('attendanceSummaryAvailable', true);
-
-    expect($item->fresh()->quantity)->toBe('4.00')
-        ->and($item->fresh()->amount)->toBe('200000.00');
-});
-
-it('refreshes the attendance summary when payroll synchronization already requires a projection', function () {
+it('keeps the read only attendance summary while payroll sync initializes a changed attendance method to zero', function () {
     $payroll = payrollFixPayroll(payrollFixUnit());
     $component = PayrollComponent::factory()->create([
         'type' => PayrollComponentType::Earning,
@@ -840,27 +791,19 @@ it('refreshes the attendance summary when payroll synchronization already requir
     ]);
     $recapService = Mockery::mock(AttendanceRecapService::class);
     $recapService->shouldReceive('employeeProjection')
-        ->twice()
-        ->andReturn(
-            [
-                'is_satpam' => false,
-                'report_total_hadir' => 2,
-                'report_total_izin' => 0,
-                'report_total_sakit' => 0,
-                'report_total_alfa' => 0,
-            ],
-            [
-                'is_satpam' => false,
-                'report_total_hadir' => 6,
-                'report_total_izin' => 1,
-                'report_total_sakit' => 2,
-                'report_total_alfa' => 1,
-            ],
-        );
+        ->once()
+        ->andReturn([
+            'is_satpam' => false,
+            'report_total_hadir' => 6,
+            'report_total_izin' => 1,
+            'report_total_sakit' => 2,
+            'report_total_alfa' => 1,
+        ]);
     app()->instance(AttendanceRecapService::class, $recapService);
 
     Livewire::actingAs(payrollFixUser(User::ROLE_ADMIN_PAYROLL))
         ->test(PayrollFix::class, ['payroll' => $payroll, 'modal' => true])
+        ->assertSet('attendanceSummary.hadir', 6)
         ->call('openPayrollSyncConfirmation')
         ->call('synchronizePayrollConfiguration')
         ->assertHasNoErrors()
@@ -869,13 +812,11 @@ it('refreshes the attendance summary when payroll synchronization already requir
             'izin' => 1,
             'sakit' => 2,
             'alfa' => 1,
-        ])
-        ->assertSet('attendanceIsSatpam', false)
-        ->assertSet('attendanceUnit', 'Hari');
+        ]);
 
     expect($item->fresh()->calculation_method)->toBe(PayrollCalculationMethod::AttendanceQuantityXRate)
-        ->and($item->fresh()->quantity)->toBe('6.00')
-        ->and($item->fresh()->amount)->toBe('150000.00');
+        ->and($item->fresh()->quantity)->toBe('0.00')
+        ->and($item->fresh()->amount)->toBe('0.00');
 });
 
 it('does not reload the attendance projection while editing payroll inputs', function () {

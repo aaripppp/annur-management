@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Enums\PayrollCalculationMethod;
 use App\Enums\PayrollPaymentStatus;
 use App\Enums\PayrollStatus;
 use App\Models\Payroll;
@@ -41,12 +42,19 @@ class PayrollQuantityInput extends Component
     public array $quantityInputs = [];
 
     /** @var array<int,string> */
+    public array $amountInputs = [];
+
+    /** @var array<int,string> */
     #[Locked]
     public array $quantityVersions = [];
 
     /** @var array<int,string> */
     #[Locked]
     public array $originalQuantityInputs = [];
+
+    /** @var array<int,string> */
+    #[Locked]
+    public array $originalAmountInputs = [];
 
     #[Locked]
     public bool $hasUnsavedQuantityChanges = false;
@@ -99,10 +107,12 @@ class PayrollQuantityInput extends Component
 
     public function updatedQuantityInputs(mixed $value, int|string $key): void
     {
-        $itemId = (int) $key;
-        $this->hasUnsavedQuantityChanges = collect($this->quantityInputs)->contains(
-            fn (mixed $quantity, int|string $id): bool => (string) $quantity !== ($this->originalQuantityInputs[(int) $id] ?? null),
-        );
+        $this->refreshUnsavedChangesState();
+    }
+
+    public function updatedAmountInputs(mixed $value, int|string $key): void
+    {
+        $this->refreshUnsavedChangesState();
     }
 
     public function updatedPaginators(): void
@@ -114,7 +124,7 @@ class PayrollQuantityInput extends Component
     {
         $actor = $this->actor();
         $service->accessibleUnitId($actor);
-        $changes = collect($this->quantityInputs)
+        $quantityChanges = collect($this->quantityInputs)
             ->map(fn (mixed $quantity, int|string $itemId): array => [
                 'item_id' => (int) $itemId,
                 'quantity' => $quantity,
@@ -122,13 +132,22 @@ class PayrollQuantityInput extends Component
             ])
             ->values()
             ->all();
+        $amountChanges = collect($this->amountInputs)
+            ->map(fn (mixed $amount, int|string $itemId): array => [
+                'item_id' => (int) $itemId,
+                'amount' => $amount,
+                'version' => $this->quantityVersions[(int) $itemId] ?? '',
+            ])
+            ->values()
+            ->all();
+        $changes = array_merge($quantityChanges, $amountChanges);
         $result = $service->save($actor, $changes);
 
         $this->resetQuantityState();
         $this->resetValidation();
         $message = $result['changed_count'] > 0
-            ? $result['changed_count'].' quantity payroll berhasil disimpan.'
-            : 'Tidak ada perubahan quantity.';
+            ? $result['changed_count'].' input payroll berhasil disimpan.'
+            : 'Tidak ada perubahan input payroll.';
         $this->dispatch('annur-toast', message: $message, type: 'success');
     }
 
@@ -167,6 +186,23 @@ class PayrollQuantityInput extends Component
         $this->openBulkSyncConfirmation('payroll', null);
     }
 
+    public function openUnitSyncConfirmation(): void
+    {
+        $this->authorize('manage-payroll');
+
+        if ($this->hasUnsavedQuantityChanges) {
+            $this->dispatch(
+                'annur-toast',
+                message: 'Simpan atau batalkan perubahan quantity terlebih dahulu sebelum sinkronisasi.',
+                type: 'error',
+            );
+
+            return;
+        }
+
+        $this->openBulkSyncConfirmation('unit', null);
+    }
+
     public function cancelBulkSynchronization(): void
     {
         $this->resetBulkSyncScope();
@@ -199,6 +235,26 @@ class PayrollQuantityInput extends Component
         );
 
         $this->completeBulkSynchronization($result, 'Payroll');
+    }
+
+    public function synchronizeUnits(PayrollSynchronizationService $service): void
+    {
+        $this->authorize('manage-payroll');
+        $this->ensureBulkSyncConfirmation('unit');
+        $result = $service->synchronizeUnits(
+            $this->actor(),
+            $this->bulkSyncYear,
+            $this->bulkSyncMonth,
+            $this->bulkSyncUnitId,
+        );
+        $this->resetBulkSyncScope();
+        $this->resetQuantityState();
+        $this->resetValidation();
+        $this->dispatch(
+            'annur-toast',
+            message: "Sinkronisasi Unit selesai: {$result['updated_count']} unit diperbarui, {$result['unchanged_count']} sudah sesuai, {$result['skipped_count']} dilewati.",
+            type: 'success',
+        );
     }
 
     /** @param array{updated_count:int,unchanged_count:int,skipped_count:int} $result */
@@ -275,8 +331,10 @@ class PayrollQuantityInput extends Component
     private function resetQuantityState(): void
     {
         $this->quantityInputs = [];
+        $this->amountInputs = [];
         $this->quantityVersions = [];
         $this->originalQuantityInputs = [];
+        $this->originalAmountInputs = [];
         $this->hasUnsavedQuantityChanges = false;
     }
 
@@ -320,7 +378,7 @@ class PayrollQuantityInput extends Component
             ->when($accessibleUnitId !== null, fn (Builder $query): Builder => $query->where('primary_unit_id', $accessibleUnitId));
     }
 
-    /** @return Collection<int,object{payroll_component_id:int,component_name:string,sort_order:int}> */
+    /** @return Collection<int,object{payroll_component_id:int,component_name:string,calculation_method:PayrollCalculationMethod,sort_order:int}> */
     private function componentColumns(Builder $payrollQuery): Collection
     {
         return PayrollItem::query()
@@ -328,6 +386,7 @@ class PayrollQuantityInput extends Component
             ->whereIn('payroll_id', (clone $payrollQuery)->reorder()->select('id'))
             ->select('payroll_component_id')
             ->selectRaw('MAX(component_name) AS component_name')
+            ->selectRaw('MAX(calculation_method) AS calculation_method')
             ->selectRaw('MIN(sort_order) AS sort_order')
             ->groupBy('payroll_component_id')
             ->orderBy('sort_order')
@@ -371,8 +430,14 @@ class PayrollQuantityInput extends Component
                 continue;
             }
 
-            $this->quantityInputs[$item->id] ??= $this->displayQuantity($item->quantity);
-            $this->originalQuantityInputs[$item->id] ??= $this->displayQuantity($item->quantity);
+            if ($item->calculation_method === PayrollCalculationMethod::ManualMonthlyAmount) {
+                $this->amountInputs[$item->id] ??= $this->displayAmount($item->amount);
+                $this->originalAmountInputs[$item->id] ??= $this->displayAmount($item->amount);
+            } else {
+                $this->quantityInputs[$item->id] ??= $this->displayQuantity($item->quantity);
+                $this->originalQuantityInputs[$item->id] ??= $this->displayQuantity($item->quantity);
+            }
+
             $this->quantityVersions[$item->id] ??= $service->versionToken($item);
         }
 
@@ -402,6 +467,23 @@ class PayrollQuantityInput extends Component
         return str_contains($value, '.')
             ? rtrim(rtrim($value, '0'), '.')
             : $value;
+    }
+
+    private function displayAmount(mixed $amount): string
+    {
+        return bcadd((string) ($amount ?? '0'), '0', 2);
+    }
+
+    private function refreshUnsavedChangesState(): void
+    {
+        $quantityChanged = collect($this->quantityInputs)->contains(
+            fn (mixed $quantity, int|string $id): bool => (string) $quantity !== ($this->originalQuantityInputs[(int) $id] ?? null),
+        );
+        $amountChanged = collect($this->amountInputs)->contains(
+            fn (mixed $amount, int|string $id): bool => (string) $amount !== ($this->originalAmountInputs[(int) $id] ?? null),
+        );
+
+        $this->hasUnsavedQuantityChanges = $quantityChanged || $amountChanged;
     }
 
     private function openBulkSyncConfirmation(string $type, ?int $accessibleUnitId): void

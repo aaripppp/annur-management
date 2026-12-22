@@ -11,6 +11,8 @@ use App\Models\PayrollComponent;
 use App\Models\PayrollItem;
 use App\Models\SchoolUnit;
 use App\Models\User;
+use App\Support\AttendanceRecapPeriod;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -25,6 +27,7 @@ class PayrollSynchronizationService
     public function __construct(
         private readonly AttendanceRecapService $attendanceRecapService,
         private readonly PayrollFixService $payrollFixService,
+        private readonly EmployeeUnitAssignmentService $employeeUnitAssignmentService,
     ) {}
 
     /**
@@ -177,6 +180,81 @@ class PayrollSynchronizationService
         return $result;
     }
 
+    /**
+     * Refresh the primary-unit snapshot on eligible payroll rows from the
+     * employee's current primary placement on the synchronization date.
+     *
+     * Only Draft + Unpaid payrolls are touched; quantity, rate, amount and
+     * totals are left intact. Payrolls whose snapshot already matches the
+     * current unit are counted as unchanged, and payrolls without an active
+     * primary unit are skipped.
+     *
+     * @return array{updated_count:int,unchanged_count:int,skipped_count:int}
+     */
+    public function synchronizeUnits(User $actor, int $year, int $month, ?int $schoolUnitId): array
+    {
+        Gate::forUser($actor)->authorize('manage-payroll');
+        $this->validateScope($year, $month, $schoolUnitId);
+
+        $referenceDate = CarbonImmutable::now(AttendanceRecapPeriod::TIMEZONE)->startOfDay();
+        $result = $this->emptyResult();
+
+        foreach ($this->scopePayrollIds($year, $month, $schoolUnitId) as $chunkIds) {
+            DB::transaction(function () use ($chunkIds, $year, $month, $schoolUnitId, $referenceDate, &$result): void {
+                $payrolls = $this->lockedPayrolls($chunkIds);
+
+                if ($payrolls->isEmpty()) {
+                    return;
+                }
+
+                $employeeIds = $payrolls
+                    ->pluck('employee_id')
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all();
+                $primaryByEmployee = $this->employeeUnitAssignmentService->currentPrimaryUnits(
+                    $employeeIds,
+                    $referenceDate,
+                );
+
+                foreach ($payrolls as $payroll) {
+                    if (! $this->isEligible($payroll, $year, $month, $schoolUnitId)) {
+                        $result['skipped_count']++;
+
+                        continue;
+                    }
+
+                    $assignment = $primaryByEmployee->get($payroll->employee_id);
+                    $schoolUnit = $assignment?->schoolUnit;
+
+                    if (! $schoolUnit instanceof SchoolUnit) {
+                        $result['skipped_count']++;
+
+                        continue;
+                    }
+
+                    $attributes = [
+                        'primary_unit_id' => (int) $schoolUnit->id,
+                        'primary_unit_code' => (string) $schoolUnit->code,
+                        'primary_unit_name' => (string) $schoolUnit->name,
+                    ];
+
+                    if ($this->unitSnapshotMatches($payroll, $attributes)) {
+                        $result['unchanged_count']++;
+
+                        continue;
+                    }
+
+                    $payroll->update($attributes);
+                    $result['updated_count']++;
+                }
+            }, attempts: 3);
+        }
+
+        return $result;
+    }
+
     private function effectiveAttendanceUnitId(User $actor, ?int $requestedUnitId): ?int
     {
         if (! $actor->isTuUnit()) {
@@ -282,6 +360,16 @@ class PayrollSynchronizationService
             'unchanged_count' => 0,
             'skipped_count' => 0,
         ];
+    }
+
+    /**
+     * @param  array{primary_unit_id:int,primary_unit_code:string,primary_unit_name:string}  $attributes
+     */
+    private function unitSnapshotMatches(Payroll $payroll, array $attributes): bool
+    {
+        return (int) $payroll->primary_unit_id === $attributes['primary_unit_id']
+            && (string) $payroll->primary_unit_code === $attributes['primary_unit_code']
+            && (string) $payroll->primary_unit_name === $attributes['primary_unit_name'];
     }
 
     private function normalizedDecimal(mixed $value): string

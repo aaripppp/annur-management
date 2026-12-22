@@ -229,6 +229,32 @@ it('renders valid private PDF responses for paid payroll without exposing bank a
         ->and($downloadResponse->headers->get('content-disposition'))->toContain('attachment', 'Slip_Gaji_46768909_Desember_2026.pdf');
 });
 
+it('renders and downloads a paid cash payroll slip without bank information', function () {
+    $actor = slipUser();
+    $unit = slipUnit();
+    $payroll = slipPayroll($actor, slipEmployee($unit), $unit, [
+        'payment_status' => PayrollPaymentStatus::Paid,
+        'paid_at' => now(),
+        'paid_by' => $actor->id,
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
+    ]);
+    slipItem($payroll, ['component_name' => 'Gaji Tunai', 'amount' => '400000.00']);
+
+    $slip = app(PayrollSlipService::class)->official($actor, $payroll->id);
+    $html = view('reports.payroll-slip-pdf', compact('slip'))->render();
+    $response = $this->actingAs($actor)->get(route('monthly-payroll.slip-pdf', [
+        'payroll' => $payroll,
+        'mode' => 'download',
+    ]));
+
+    expect($html)->toContain('SLIP GAJI', 'Gaji Tunai')
+        ->not->toContain('Nomor Rekening', 'Nama Bank');
+    $response->assertOk()->assertDownload('Slip_Gaji_46768909_Desember_2026.pdf');
+});
+
 it('rejects direct PDF access for unpaid payroll, unauthorized roles, and guests', function () {
     $admin = slipUser();
     $unit = slipUnit();

@@ -274,10 +274,10 @@
                         <div class="flex items-start justify-between gap-4">
                             <span id="payroll-component-tu-label" class="min-w-0">
                                 <span class="block text-body-md text-on-surface">Boleh Diinput TU Unit</span>
-                                <span class="mt-0.5 block text-body-sm text-on-surface-variant">Hanya berlaku untuk metode perhitungan berbasis quantity.</span>
+                                <span class="mt-0.5 block text-body-sm text-on-surface-variant">Berlaku untuk metode berbasis quantity dan Nominal Manual.</span>
                             </span>
-                            <label for="payroll-component-tu-quantity" class="inline-flex shrink-0 items-center {{ $this->calculationMethodUsesQuantity() ? 'cursor-pointer' : 'cursor-not-allowed opacity-60' }}">
-                                <input id="payroll-component-tu-quantity" type="checkbox" wire:model="tuCanInputQuantity" data-testid="payroll-component-tu-quantity" aria-labelledby="payroll-component-tu-label" @disabled(! $this->calculationMethodUsesQuantity()) class="peer sr-only">
+                            <label for="payroll-component-tu-quantity" class="inline-flex shrink-0 items-center {{ $this->calculationMethodSupportsTuInput() ? 'cursor-pointer' : 'cursor-not-allowed opacity-60' }}">
+                                <input id="payroll-component-tu-quantity" type="checkbox" wire:model="tuCanInputQuantity" data-testid="payroll-component-tu-quantity" aria-labelledby="payroll-component-tu-label" @disabled(! $this->calculationMethodSupportsTuInput()) class="peer sr-only">
                                 <span class="relative h-7 w-12 rounded-full bg-surface-container-highest transition-colors after:absolute after:left-1 after:top-1 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:bg-surface-container-high"></span>
                                 <span class="sr-only">Boleh diinput TU Unit</span>
                             </label>

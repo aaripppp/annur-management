@@ -263,20 +263,20 @@ it('rejects invalid types methods and required fields', function () {
     expect(PayrollComponent::query()->count())->toBe(0);
 });
 
-it('rejects tu quantity input for non quantity methods and clears it when the method changes', function () {
+it('allows TU input for Nominal Manual and quantity methods but rejects fixed monthly', function () {
     $actor = User::factory()->adminPayroll()->create();
     $component = Livewire::actingAs($actor)->test(PayrollComponentManagement::class);
 
     $component->call('openCreate')
-        ->set('name', 'Tunjangan Tidak Valid')
+        ->set('name', 'Bonus Manual')
         ->set('type', PayrollComponentType::Earning->value)
         ->set('calculationMethod', PayrollCalculationMethod::ManualMonthlyAmount->value)
         ->set('tuCanInputQuantity', true)
         ->call('save')
-        ->assertHasErrors(['tuCanInputQuantity'])
-        ->assertSet('isFormOpen', true);
+        ->assertHasNoErrors()
+        ->assertSet('isFormOpen', false);
 
-    expect(PayrollComponent::query()->count())->toBe(0);
+    expect(PayrollComponent::query()->sole()->tu_can_input_quantity)->toBeTrue();
 
     $component->call('openCreate')
         ->set('calculationMethod', PayrollCalculationMethod::ManualQuantityXRate->value)
@@ -286,6 +286,14 @@ it('rejects tu quantity input for non quantity methods and clears it when the me
         ->assertSet('tuCanInputQuantity', false);
 
     $component->call('openCreate')
+        ->set('name', 'Nominal Tetap Tidak Valid')
+        ->set('type', PayrollComponentType::Earning->value)
+        ->set('calculationMethod', PayrollCalculationMethod::FixedMonthly->value)
+        ->set('tuCanInputQuantity', true)
+        ->call('save')
+        ->assertHasErrors(['tuCanInputQuantity']);
+
+    $component->call('openCreate')
         ->set('name', 'Premi Kehadiran')
         ->set('type', PayrollComponentType::Earning->value)
         ->set('calculationMethod', PayrollCalculationMethod::AttendanceQuantityXRate->value)
@@ -293,7 +301,8 @@ it('rejects tu quantity input for non quantity methods and clears it when the me
         ->call('save')
         ->assertHasNoErrors();
 
-    expect(PayrollComponent::query()->sole()->tu_can_input_quantity)->toBeTrue();
+    expect(PayrollComponent::query()->count())->toBe(2)
+        ->and(PayrollComponent::query()->where('calculation_method', PayrollCalculationMethod::AttendanceQuantityXRate)->sole()->tu_can_input_quantity)->toBeTrue();
 });
 
 it('edits type and method for a used component and normalizes configuration fields', function () {

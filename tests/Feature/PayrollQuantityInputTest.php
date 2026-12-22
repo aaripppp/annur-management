@@ -5,6 +5,7 @@ use App\Enums\PayrollComponentType;
 use App\Enums\PayrollPaymentStatus;
 use App\Enums\PayrollStatus;
 use App\Enums\SchoolLevel;
+use App\Livewire\PayrollFix;
 use App\Livewire\PayrollQuantityInput;
 use App\Models\Employee;
 use App\Models\EmployeePayrollComponent;
@@ -211,6 +212,172 @@ it('saves changed quantities with half-up amounts and recalculates headers witho
         ->and($payroll->fresh()->total_earnings)->toBe('1333.83')
         ->and($payroll->fresh()->total_deductions)->toBe('63.13')
         ->and($payroll->fresh()->net_amount)->toBe('1270.70');
+});
+
+it('saves permitted manual monthly amounts and exposes them immediately in Fix Gaji', function () {
+    $unit = payroll07Unit('SD', 'Unit SD');
+    $payroll = payroll07Payroll($unit, [
+        'total_earnings' => '100000.00',
+        'total_deductions' => '25000.00',
+        'net_amount' => '75000.00',
+    ]);
+    $bonus = payroll07Item($payroll, 'Bonus', [
+        'calculation_method' => PayrollCalculationMethod::ManualMonthlyAmount,
+        'quantity' => null,
+        'rate' => null,
+        'amount' => '100000.00',
+    ]);
+    $deduction = payroll07Item($payroll, 'Potongan Khusus', [
+        'component_type' => PayrollComponentType::Deduction,
+        'calculation_method' => PayrollCalculationMethod::ManualMonthlyAmount,
+        'quantity' => null,
+        'rate' => null,
+        'amount' => '25000.00',
+    ]);
+
+    Livewire::actingAs(payroll07Tu())
+        ->test(PayrollQuantityInput::class)
+        ->assertSet('amountInputs.'.$bonus->id, '100000.00')
+        ->assertSet('amountInputs.'.$deduction->id, '25000.00')
+        ->assertSeeHtml('data-testid="payroll-manual-amount-item-'.$bonus->id.'"')
+        ->set('amountInputs.'.$bonus->id, '500000')
+        ->set('amountInputs.'.$deduction->id, '50000')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($bonus->fresh()->amount)->toBe('500000.00')
+        ->and($bonus->fresh()->quantity)->toBeNull()
+        ->and($bonus->fresh()->rate)->toBeNull()
+        ->and($deduction->fresh()->amount)->toBe('50000.00')
+        ->and($payroll->fresh()->total_earnings)->toBe('500000.00')
+        ->and($payroll->fresh()->total_deductions)->toBe('50000.00')
+        ->and($payroll->fresh()->net_amount)->toBe('450000.00');
+
+    Livewire::actingAs(payroll07User(User::ROLE_ADMIN_PAYROLL))
+        ->test(PayrollFix::class, ['payroll' => $payroll, 'modal' => true])
+        ->assertSet('amountInputs.'.$bonus->id, '500000.00')
+        ->assertSet('amountInputs.'.$deduction->id, '50000.00');
+});
+
+it('allows zero manual amount and rejects negative manual amount', function () {
+    $unit = payroll07Unit('SD', 'Unit SD');
+    $item = payroll07Item(payroll07Payroll($unit), 'Bonus', [
+        'calculation_method' => PayrollCalculationMethod::ManualMonthlyAmount,
+        'quantity' => null,
+        'rate' => null,
+        'amount' => '100.00',
+    ]);
+    $service = app(PayrollQuantityInputService::class);
+
+    $result = $service->save(payroll07Tu(), [[
+        'item_id' => $item->id,
+        'amount' => '0',
+        'version' => $service->versionToken($item),
+    ]]);
+
+    expect($result)->toBe(['changed_count' => 1])
+        ->and($item->fresh()->amount)->toBe('0.00');
+
+    expect(fn () => $service->save(payroll07Tu(), [[
+        'item_id' => $item->id,
+        'amount' => '-1',
+        'version' => $service->versionToken($item->fresh()),
+    ]]))->toThrow(ValidationException::class)
+        ->and($item->fresh()->amount)->toBe('0.00');
+});
+
+it('rejects manual amount access without permission and all fixed monthly payloads', function () {
+    $unit = payroll07Unit('SD', 'Unit SD');
+    $payroll = payroll07Payroll($unit);
+    $forbiddenManual = payroll07Item($payroll, 'Bonus Rahasia', [
+        'calculation_method' => PayrollCalculationMethod::ManualMonthlyAmount,
+        'tu_can_input_quantity' => false,
+        'quantity' => null,
+        'rate' => null,
+        'amount' => '100.00',
+    ]);
+    $fixed = payroll07Item($payroll, 'Gaji Tetap', [
+        'calculation_method' => PayrollCalculationMethod::FixedMonthly,
+        'tu_can_input_quantity' => false,
+        'quantity' => null,
+        'rate' => null,
+        'amount' => '1000.00',
+    ]);
+    $service = app(PayrollQuantityInputService::class);
+
+    foreach ([$forbiddenManual, $fixed] as $item) {
+        expect(fn () => $service->save(payroll07Tu(), [[
+            'item_id' => $item->id,
+            'amount' => '999999.00',
+            'version' => $service->versionToken($item),
+        ]]))->toThrow(ValidationException::class);
+    }
+
+    expect($forbiddenManual->fresh()->amount)->toBe('100.00')
+        ->and($fixed->fresh()->amount)->toBe('1000.00');
+});
+
+it('detects stale manual amounts without overwriting newer data', function () {
+    $unit = payroll07Unit('SD', 'Unit SD');
+    $item = payroll07Item(payroll07Payroll($unit), 'Bonus', [
+        'calculation_method' => PayrollCalculationMethod::ManualMonthlyAmount,
+        'quantity' => null,
+        'rate' => null,
+        'amount' => '100.00',
+    ]);
+    $service = app(PayrollQuantityInputService::class);
+    $staleVersion = $service->versionToken($item);
+    $item->update(['amount' => '200.00']);
+
+    expect(fn () => $service->save(payroll07Tu(), [[
+        'item_id' => $item->id,
+        'amount' => '500000.00',
+        'version' => $staleVersion,
+    ]]))->toThrow(ValidationException::class, 'telah berubah')
+        ->and($item->fresh()->amount)->toBe('200.00');
+});
+
+it('detects unsaved manual amounts and aligns rate, non-rate, and manual columns independently', function () {
+    $unit = payroll07Unit('SD', 'Unit SD');
+    $payroll = payroll07Payroll($unit);
+    $manual = payroll07Item($payroll, 'Bonus', [
+        'calculation_method' => PayrollCalculationMethod::ManualMonthlyAmount,
+        'quantity' => null,
+        'rate' => null,
+        'amount' => '100.00',
+    ]);
+    $rates = ['0.00', '110000.00', '60000.00'];
+    $items = collect(['INSENTIF_PRAMUKA', 'INSENTIF_EKSKUL', 'INSENTIF_BIMBEL_PROYEK'])
+        ->map(fn (string $code, int $index): PayrollItem => payroll07Item($payroll, $code, [
+            'component_code' => $code,
+            'rate' => $rates[$index],
+        ]));
+    $withoutRate = payroll07Item($payroll, 'Transport 02', [
+        'component_code' => 'TRANSPORT_02',
+        'rate' => '50000.00',
+    ]);
+
+    $component = Livewire::actingAs(payroll07Tu())
+        ->test(PayrollQuantityInput::class)
+        ->assertSet('hasUnsavedQuantityChanges', false)
+        ->set('amountInputs.'.$manual->id, '500000')
+        ->assertSet('hasUnsavedQuantityChanges', true)
+        ->call('openAttendanceSyncConfirmation')
+        ->assertSet('bulkSyncConfirmation', '');
+
+    foreach ($items as $item) {
+        $component
+            ->assertSeeHtml('data-testid="payroll-quantity-layout-'.$item->id.'"')
+            ->assertSeeHtml('data-testid="payroll-quantity-rate-slot-'.$item->id.'"');
+    }
+
+    $component
+        ->assertSeeHtml('data-testid="payroll-quantity-single-layout-'.$withoutRate->id.'"')
+        ->assertDontSeeHtml('data-testid="payroll-quantity-rate-slot-'.$withoutRate->id.'"')
+        ->assertSeeHtml('data-testid="payroll-manual-amount-item-'.$manual->id.'"');
+
+    expect(substr_count($component->html(), 'grid-cols-[7rem_7rem]'))->toBeGreaterThanOrEqual(3)
+        ->and(substr_count($component->html(), 'h-11 w-28'))->toBeGreaterThanOrEqual(4);
 });
 
 it('displays quantities without unnecessary trailing zeroes before and after saving', function () {
@@ -427,6 +594,12 @@ it('bulk synchronizes attendance quantities without changing manual items rates 
         'rate' => '50.00',
         'amount' => '150.00',
     ]);
+    $manualAmountItem = payroll07Item($draft, 'Bonus Manual', [
+        'calculation_method' => PayrollCalculationMethod::ManualMonthlyAmount,
+        'quantity' => null,
+        'rate' => null,
+        'amount' => '500000.00',
+    ]);
     payroll07Item($unchanged, 'Transport 01', [
         'component_code' => 'TRANSPORT_01',
         'calculation_method' => PayrollCalculationMethod::AttendanceQuantityXRate,
@@ -477,8 +650,9 @@ it('bulk synchronizes attendance quantities without changing manual items rates 
         ->and($manualItem->fresh()->quantity)->toBe('3.00')
         ->and($manualItem->fresh()->rate)->toBe('50.00')
         ->and($manualItem->fresh()->amount)->toBe('150.00')
-        ->and($draft->fresh()->total_earnings)->toBe('350.00')
-        ->and($draft->fresh()->net_amount)->toBe('350.00')
+        ->and($manualAmountItem->fresh()->amount)->toBe('500000.00')
+        ->and($draft->fresh()->total_earnings)->toBe('500350.00')
+        ->and($draft->fresh()->net_amount)->toBe('500350.00')
         ->and($finalItem->fresh()->quantity)->toBe('1.00')
         ->and($paidItem->fresh()->quantity)->toBe('1.00');
 });

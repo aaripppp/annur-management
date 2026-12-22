@@ -194,7 +194,7 @@ it('aggregates totals across the full filtered result and keeps web/export consi
     $earning = prComponent('Gaji Pokok', PayrollComponentType::Earning, 1);
     $deduction = prComponent('Potongan Absen', PayrollComponentType::Deduction, 1);
 
-    $p1 = prPayroll($unit, ['employee_name' => 'A', 'employee_number' => 'NIP-A', 'employee_joined_at' => null, 'total_earnings' => '1000.00', 'total_deductions' => '100.00', 'net_amount' => '900.00']);
+    $p1 = prPayroll($unit, ['employee_name' => 'A', 'employee_number' => 'NIP-A', 'employee_joined_at' => null, 'total_earnings' => '1000.00', 'total_deductions' => '100.00', 'net_amount' => '900.00', 'bank_name' => null, 'bank_account_number' => null, 'bank_account_holder_name' => null, 'bank_snapshot_at' => null]);
     $p2 = prPayroll($unit, ['employee_name' => 'B', 'employee_number' => 'NIP-B', 'employee_joined_at' => '2024-04-01', 'total_earnings' => '2000.00', 'total_deductions' => '50.00', 'net_amount' => '1950.00']);
     $p3 = prPayroll($unit, ['employee_name' => 'C', 'employee_number' => 'NIP-C', 'status' => PayrollStatus::Draft, 'total_earnings' => '999.00', 'total_deductions' => '0.00', 'net_amount' => '999.00']);
 

@@ -226,16 +226,16 @@ class MonthlyPayrollManagement extends Component
         $this->resetValidation();
     }
 
-    public function openAttendanceSyncConfirmation(): void
-    {
-        $this->authorize('manage-payroll');
-        $this->openBulkSyncConfirmation('attendance');
-    }
-
     public function openPayrollSyncConfirmation(): void
     {
         $this->authorize('manage-payroll');
         $this->openBulkSyncConfirmation('payroll');
+    }
+
+    public function openUnitSyncConfirmation(): void
+    {
+        $this->authorize('manage-payroll');
+        $this->openBulkSyncConfirmation('unit');
     }
 
     public function cancelBulkSynchronization(): void
@@ -243,19 +243,6 @@ class MonthlyPayrollManagement extends Component
         $this->authorize('manage-payroll');
         $this->resetBulkSyncConfirmation();
         $this->resetValidation();
-    }
-
-    public function synchronizeAttendance(PayrollSynchronizationService $service): void
-    {
-        $this->authorize('manage-payroll');
-        $this->ensureBulkSyncConfirmation('attendance');
-        $result = $service->synchronizeAttendance(
-            $this->actor(),
-            $this->bulkSyncYear,
-            $this->bulkSyncMonth,
-            $this->bulkSyncUnitId,
-        );
-        $this->completeBulkSynchronization($result, 'Absensi');
     }
 
     public function synchronizePayrollConfiguration(PayrollSynchronizationService $service): void
@@ -269,6 +256,25 @@ class MonthlyPayrollManagement extends Component
             $this->bulkSyncUnitId,
         );
         $this->completeBulkSynchronization($result, 'Payroll');
+    }
+
+    public function synchronizeUnits(PayrollSynchronizationService $service): void
+    {
+        $this->authorize('manage-payroll');
+        $this->ensureBulkSyncConfirmation('unit');
+        $result = $service->synchronizeUnits(
+            $this->actor(),
+            $this->bulkSyncYear,
+            $this->bulkSyncMonth,
+            $this->bulkSyncUnitId,
+        );
+        $this->resetBulkSyncConfirmation();
+        $this->resetValidation();
+        $this->dispatch(
+            'annur-toast',
+            message: "Sinkronisasi Unit selesai: {$result['updated_count']} unit diperbarui, {$result['unchanged_count']} sudah sesuai, {$result['skipped_count']} dilewati.",
+            type: 'success',
+        );
     }
 
     public function closeGenerateConfirmation(): void
@@ -361,6 +367,7 @@ class MonthlyPayrollManagement extends Component
         $query = $this->filteredQuery();
         $summary = $this->summaryFor($query);
         $payrolls = (clone $query)
+            ->with('employee.bankAccount')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate(10);
@@ -372,6 +379,8 @@ class MonthlyPayrollManagement extends Component
         $pageIds = $payrolls->getCollection()->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
         $selectionSummary = $this->selectionSummary($pageIds);
         $filteredTotalCount = (clone $query)->toBase()->count();
+        $paymentMethods = $payrolls->getCollection()
+            ->mapWithKeys(fn (Payroll $payroll): array => [$payroll->id => $this->paymentMethodFor($payroll)]);
 
         return view('livewire.monthly-payroll-management', [
             'payrolls' => $payrolls,
@@ -394,6 +403,7 @@ class MonthlyPayrollManagement extends Component
             'pageIds' => $pageIds,
             'selectionSummary' => $selectionSummary,
             'filteredTotalCount' => $filteredTotalCount,
+            'paymentMethods' => $paymentMethods,
             'bankTransferPaymentFilters' => [
                 PayrollBankTransferExportService::FILTER_UNPAID => 'Belum Dibayar',
                 PayrollBankTransferExportService::FILTER_PAID => 'Sudah Dibayar',
@@ -1119,6 +1129,39 @@ class MonthlyPayrollManagement extends Component
         $decimal = rtrim(str_pad(substr($decimal, 0, 2), 2, '0'), '0');
 
         return ($isNegative ? '-' : '').'Rp '.$grouped.($decimal === '' ? '' : ','.$decimal);
+    }
+
+    private function paymentMethodFor(Payroll $payroll): string
+    {
+        if ($payroll->status === PayrollStatus::Draft) {
+            $bankAccount = $payroll->employee?->bankAccount;
+
+            return $bankAccount !== null
+                && $bankAccount->is_active
+                && trim((string) ($bankAccount->bank_name ?? '')) !== ''
+                && trim((string) ($bankAccount->account_number ?? '')) !== ''
+                && trim((string) ($bankAccount->account_holder_name ?? '')) !== ''
+                    ? 'Transfer Bank'
+                    : 'Tunai';
+        }
+
+        $snapshotValues = [
+            $payroll->bank_name,
+            $payroll->bank_account_number,
+            $payroll->bank_account_holder_name,
+        ];
+
+        if (collect($snapshotValues)->every(fn (mixed $value): bool => $value === null)
+            && $payroll->bank_snapshot_at === null) {
+            return 'Tunai';
+        }
+
+        if (collect($snapshotValues)->every(fn (mixed $value): bool => is_string($value) && trim($value) !== '')
+            && $payroll->bank_snapshot_at !== null) {
+            return 'Transfer Bank';
+        }
+
+        return 'Snapshot Tidak Valid';
     }
 
     private function period(): AttendanceRecapPeriod

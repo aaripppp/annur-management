@@ -92,6 +92,10 @@ it('lists only final published slips for the logged in employee including paid a
         'period_end_date' => '2026-10-25',
         'payment_status' => PayrollPaymentStatus::Paid,
         'net_amount' => 2000000,
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
     ]);
     $draft = publishedPayroll($employee, [
         'period_year' => 2026,

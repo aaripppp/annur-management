@@ -174,117 +174,67 @@ function payrollSyncMarkAsSatpam(Employee $employee): void
     ]);
 }
 
-it('synchronizes latest daily attendance while preserving rates and manual components', function () {
-    $primaryUnit = payrollSyncUnit('SD');
-    $otherUnit = payrollSyncUnit('SMP');
-    $employee = payrollSyncEmployee($primaryUnit);
-    EmployeeUnit::factory()->create([
-        'employee_id' => $employee->id,
-        'school_unit_id' => $otherUnit->id,
-        'effective_from' => '2025-01-01',
-        'effective_until' => null,
-        'is_primary' => false,
-    ]);
-    $payroll = payrollSyncPayroll($employee, $primaryUnit);
-    $attendanceComponent = payrollSyncComponent(PayrollCalculationMethod::AttendanceQuantityXRate);
-    $manualComponent = payrollSyncComponent(PayrollCalculationMethod::ManualQuantityXRate);
-    $deductionComponent = payrollSyncComponent(PayrollCalculationMethod::FixedMonthly, PayrollComponentType::Deduction);
-    $attendanceItem = payrollSyncItem($payroll, $attendanceComponent, [
-        'quantity' => '22.00',
-        'rate' => '60000.00',
-        'amount' => '1320000.00',
-    ]);
-    $manualItem = payrollSyncItem($payroll, $manualComponent, [
-        'quantity' => '4.00',
-        'rate' => '50000.00',
-        'amount' => '275000.00',
-    ]);
-    $deductionItem = payrollSyncItem($payroll, $deductionComponent, ['amount' => '10000.00']);
-    $morning = WorkShift::factory()->create(['school_unit_id' => $primaryUnit->id]);
-    $afternoon = WorkShift::factory()->create(['school_unit_id' => $otherUnit->id]);
-    payrollSyncAttendance($employee, $morning, '2026-12-01', '06:00:00', '12:00:00');
-    payrollSyncAttendance($employee, $afternoon, '2026-12-01', '13:00:00', '18:00:00');
-    payrollSyncAttendance($employee, $morning, '2026-12-02', '06:00:00', '12:00:00');
-
-    $result = app(PayrollFixService::class)->synchronizeAttendance(payrollSyncUser(), $payroll->id, payrollSyncVersions($payroll));
-
-    expect($result)->toBe(['synced_count' => 1, 'changed_count' => 1])
-        ->and($attendanceItem->fresh()->quantity)->toBe('2.00')
-        ->and($attendanceItem->fresh()->rate)->toBe('60000.00')
-        ->and($attendanceItem->fresh()->amount)->toBe('120000.00')
-        ->and($manualItem->fresh()->quantity)->toBe('4.00')
-        ->and($manualItem->fresh()->rate)->toBe('50000.00')
-        ->and($manualItem->fresh()->amount)->toBe('275000.00')
-        ->and($deductionItem->fresh()->amount)->toBe('10000.00')
-        ->and($payroll->fresh()->total_earnings)->toBe('395000.00')
-        ->and($payroll->fresh()->total_deductions)->toBe('10000.00')
-        ->and($payroll->fresh()->net_amount)->toBe('385000.00');
-});
-
-it('uses session attendance for Satpam across units', function () {
-    $primaryUnit = payrollSyncUnit('SD');
-    $otherUnit = payrollSyncUnit('SMP');
-    $employee = payrollSyncEmployee($primaryUnit);
-    EmployeeUnit::factory()->create([
-        'employee_id' => $employee->id,
-        'school_unit_id' => $otherUnit->id,
-        'effective_from' => '2025-01-01',
-        'effective_until' => null,
-        'is_primary' => false,
-    ]);
-    payrollSyncMarkAsSatpam($employee);
-    $payroll = payrollSyncPayroll($employee, $primaryUnit);
+it('keeps the manually corrected payroll quantity as the source for Fix Gaji', function () {
+    $unit = payrollSyncUnit('SD');
+    $employee = payrollSyncEmployee($unit);
+    $payroll = payrollSyncPayroll($employee, $unit);
     $component = payrollSyncComponent(PayrollCalculationMethod::AttendanceQuantityXRate);
-    $item = payrollSyncItem($payroll, $component, [
+    $component->update(['code' => 'TRANSPORT_01']);
+    payrollSyncConfiguration($employee, $component, rate: '60000.00');
+    $item = payrollSyncItem($payroll, $component->fresh(), [
         'quantity' => '0.00',
         'rate' => '60000.00',
         'amount' => '0.00',
     ]);
-    $morning = WorkShift::factory()->create(['school_unit_id' => $primaryUnit->id]);
-    $afternoon = WorkShift::factory()->create(['school_unit_id' => $otherUnit->id]);
-    payrollSyncAttendance($employee, $morning, '2026-12-01', '06:00:00', '12:00:00');
-    payrollSyncAttendance($employee, $afternoon, '2026-12-01', '13:00:00', '18:00:00');
+    $attendanceProjection = [
+        'employee' => ['id' => $employee->id],
+        'report_total_hadir' => 22,
+        'report_total_izin' => 1,
+        'report_total_sakit' => 2,
+        'report_total_alfa' => 3,
+        'is_satpam' => false,
+    ];
+    $recapService = Mockery::mock(AttendanceRecapService::class);
+    $recapService->shouldReceive('exportProjection')
+        ->once()
+        ->andReturn(['chunks' => [[$attendanceProjection]]]);
+    $recapService->shouldReceive('employeeProjection')
+        ->once()
+        ->andReturn($attendanceProjection);
+    app()->instance(AttendanceRecapService::class, $recapService);
+    $admin = payrollSyncUser(User::ROLE_ADMIN_PAYROLL);
 
-    app(PayrollFixService::class)->synchronizeAttendance(payrollSyncUser(), $payroll->id, payrollSyncVersions($payroll));
+    $attendanceResult = app(PayrollQuantityInputService::class)->synchronizeAttendance(
+        $admin,
+        2026,
+        12,
+        $unit->id,
+    );
 
-    expect($item->fresh()->quantity)->toBe('2.00')
+    expect($attendanceResult['updated_count'])->toBe(1)
+        ->and($item->fresh()->quantity)->toBe('22.00');
+
+    $quantityService = app(PayrollQuantityInputService::class);
+    $quantityService->save($admin, [[
+        'item_id' => $item->id,
+        'quantity' => '24',
+        'version' => $quantityService->versionToken($item->fresh()),
+    ]]);
+
+    Livewire::actingAs($admin)
+        ->test(PayrollFix::class, ['payroll' => $payroll, 'modal' => true])
+        ->assertSet('quantityInputs.'.$item->id, '24')
+        ->assertSet('attendanceSummary.hadir', 22)
+        ->assertDontSeeHtml('wire:click="openAttendanceSyncConfirmation"')
+        ->call('openPayrollSyncConfirmation')
+        ->call('synchronizePayrollConfiguration')
+        ->assertHasNoErrors()
+        ->assertSet('quantityInputs.'.$item->id, '24')
+        ->assertSet('attendanceSummary.hadir', 22);
+
+    expect($item->fresh()->quantity)->toBe('24.00')
         ->and($item->fresh()->rate)->toBe('60000.00')
-        ->and($item->fresh()->amount)->toBe('120000.00');
-});
-
-it('rejects attendance synchronization when the employee projection is unavailable', function () {
-    $unit = payrollSyncUnit();
-    $employee = payrollSyncEmployee($unit, ['joined_at' => '2027-01-01']);
-    $payroll = payrollSyncPayroll($employee, $unit);
-    $component = payrollSyncComponent(PayrollCalculationMethod::AttendanceQuantityXRate);
-    $item = payrollSyncItem($payroll, $component, [
-        'quantity' => '5.00',
-        'rate' => '100.00',
-        'amount' => '500.00',
-    ]);
-
-    expect(fn () => app(PayrollFixService::class)->synchronizeAttendance(payrollSyncUser(), $payroll->id, payrollSyncVersions($payroll)))
-        ->toThrow(ValidationException::class, 'tidak ditemukan');
-
-    expect($item->fresh()->quantity)->toBe('5.00')
-        ->and($item->fresh()->amount)->toBe('500.00');
-});
-
-it('reports when no attendance component exists without changing payroll data', function () {
-    $unit = payrollSyncUnit();
-    $employee = payrollSyncEmployee($unit);
-    $payroll = payrollSyncPayroll($employee, $unit, [
-        'total_earnings' => '1000.00',
-        'net_amount' => '1000.00',
-    ]);
-    $component = payrollSyncComponent(PayrollCalculationMethod::FixedMonthly);
-    $item = payrollSyncItem($payroll, $component, ['amount' => '1000.00']);
-
-    $result = app(PayrollFixService::class)->synchronizeAttendance(payrollSyncUser(), $payroll->id, payrollSyncVersions($payroll));
-
-    expect($result)->toBe(['synced_count' => 0, 'changed_count' => 0])
-        ->and($item->fresh()->amount)->toBe('1000.00')
-        ->and($payroll->fresh()->total_earnings)->toBe('1000.00');
+        ->and($item->fresh()->amount)->toBe('1440000.00');
 });
 
 it('synchronizes existing items from latest payroll configuration and replaces corrections', function () {
@@ -344,15 +294,15 @@ dataset('payroll calculation method transitions', [
     'fixed to fixed' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::FixedMonthly, null, null, '500.00'],
     'fixed to manual monthly' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '500.00'],
     'fixed to manual quantity' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::ManualQuantityXRate, '0.00', '10.00', '0.00'],
-    'fixed to attendance' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::AttendanceQuantityXRate, '1.00', '10.00', '10.00'],
+    'fixed to attendance' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::AttendanceQuantityXRate, '0.00', '10.00', '0.00'],
     'manual monthly to fixed' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::FixedMonthly, null, null, '500.00'],
     'manual monthly unchanged' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '500.00'],
     'manual monthly to manual quantity' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::ManualQuantityXRate, '0.00', '10.00', '0.00'],
-    'manual monthly to attendance' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::AttendanceQuantityXRate, '1.00', '10.00', '10.00'],
+    'manual monthly to attendance' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::AttendanceQuantityXRate, '0.00', '10.00', '0.00'],
     'manual quantity to fixed' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::FixedMonthly, null, null, '500.00'],
     'manual quantity to manual monthly' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '500.00'],
     'manual quantity unchanged' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::ManualQuantityXRate, '4.00', '10.00', '40.00'],
-    'manual quantity to attendance' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::AttendanceQuantityXRate, '1.00', '10.00', '10.00'],
+    'manual quantity to attendance' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::AttendanceQuantityXRate, '0.00', '10.00', '0.00'],
     'attendance to fixed' => [PayrollCalculationMethod::AttendanceQuantityXRate, PayrollCalculationMethod::FixedMonthly, null, null, '500.00'],
     'attendance to manual monthly' => [PayrollCalculationMethod::AttendanceQuantityXRate, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '500.00'],
     'attendance to manual quantity' => [PayrollCalculationMethod::AttendanceQuantityXRate, PayrollCalculationMethod::ManualQuantityXRate, '0.00', '10.00', '0.00'],
@@ -416,7 +366,7 @@ it('applies the complete calculation method transition matrix and refreshes item
         ->and($payroll->fresh()->net_amount)->toBe(bcsub('0.00', $expectedAmount, 2));
 })->with('payroll calculation method transitions');
 
-it('rolls back a transition to attendance when its recap projection is unavailable', function () {
+it('initializes a transition to attendance at zero without requiring a recap projection', function () {
     $unit = payrollSyncUnit();
     $employee = payrollSyncEmployee($unit, ['joined_at' => '2027-01-01']);
     $payroll = payrollSyncPayroll($employee, $unit, ['total_earnings' => '100.00', 'net_amount' => '100.00']);
@@ -432,18 +382,19 @@ it('rolls back a transition to attendance when its recap projection is unavailab
     $inactiveComponent->update(['is_active' => false]);
     payrollSyncConfiguration($employee, $component, rate: '30.00');
 
-    expect(fn () => app(PayrollFixService::class)->synchronizePayrollConfiguration(
+    $result = app(PayrollFixService::class)->synchronizePayrollConfiguration(
         payrollSyncUser(),
         $payroll->id,
         payrollSyncVersions($payroll),
-    ))->toThrow(ValidationException::class, 'tidak ditemukan');
+    );
 
-    expect($item->fresh()->calculation_method)->toBe(PayrollCalculationMethod::ManualQuantityXRate)
-        ->and($item->fresh()->quantity)->toBe('4.00')
-        ->and($item->fresh()->rate)->toBe('25.00')
-        ->and($item->fresh()->amount)->toBe('100.00')
-        ->and($inactiveItem->fresh())->toBeInstanceOf(PayrollItem::class)
-        ->and($payroll->fresh()->net_amount)->toBe('100.00');
+    expect($result)->toBe(['synced_count' => 1, 'changed_count' => 2])
+        ->and($item->fresh()->calculation_method)->toBe(PayrollCalculationMethod::AttendanceQuantityXRate)
+        ->and($item->fresh()->quantity)->toBe('0.00')
+        ->and($item->fresh()->rate)->toBe('30.00')
+        ->and($item->fresh()->amount)->toBe('0.00')
+        ->and($inactiveItem->fresh())->toBeNull()
+        ->and($payroll->fresh()->net_amount)->toBe('0.00');
 });
 
 it('uses zero when the latest employee configuration is absent', function () {
@@ -525,11 +476,11 @@ it('reconciles active and inactive components without duplicates or affecting ot
         ->and($existingItem->fresh()->quantity)->toBe('3.00')
         ->and($existingItem->fresh()->amount)->toBe('60.00')
         ->and($payroll->items()->where('payroll_component_id', $newFixedComponent->id)->value('amount'))->toBe('100.00')
-        ->and($payroll->items()->where('payroll_component_id', $newAttendanceComponent->id)->value('quantity'))->toBe('1.00')
-        ->and($payroll->items()->where('payroll_component_id', $newAttendanceComponent->id)->value('amount'))->toBe('10.00')
+        ->and($payroll->items()->where('payroll_component_id', $newAttendanceComponent->id)->value('quantity'))->toBe('0.00')
+        ->and($payroll->items()->where('payroll_component_id', $newAttendanceComponent->id)->value('amount'))->toBe('0.00')
         ->and($payroll->items()->count())->toBe(3)
-        ->and($payroll->fresh()->total_earnings)->toBe('170.00')
-        ->and($payroll->fresh()->net_amount)->toBe('170.00')
+        ->and($payroll->fresh()->total_earnings)->toBe('160.00')
+        ->and($payroll->fresh()->net_amount)->toBe('160.00')
         ->and($otherPayrollItem->fresh()->amount)->toBe('50.00')
         ->and(DB::table('payroll_components')->orderBy('id')->get()->map(fn (object $row): array => (array) $row)->all())->toBe($masterBefore)
         ->and(DB::table('employee_payroll_components')->orderBy('id')->get()->map(fn (object $row): array => (array) $row)->all())->toBe($configBefore);
@@ -565,16 +516,14 @@ it('reconciles active and inactive components without duplicates or affecting ot
         ->and($payroll->items()->count())->toBe(4);
 });
 
-it('rejects both synchronization operations for unauthorized actors', function () {
+it('rejects payroll configuration synchronization for unauthorized actors', function () {
     $unit = payrollSyncUnit();
     $employee = payrollSyncEmployee($unit);
     $payroll = payrollSyncPayroll($employee, $unit);
     $service = app(PayrollFixService::class);
     $actor = payrollSyncUser(User::ROLE_TU_UNIT, ['school_level' => SchoolLevel::SD]);
 
-    expect(fn () => $service->synchronizeAttendance($actor, $payroll->id, payrollSyncVersions($payroll)))
-        ->toThrow(AuthorizationException::class)
-        ->and(fn () => $service->synchronizePayrollConfiguration($actor, $payroll->id, payrollSyncVersions($payroll)))
+    expect(fn () => $service->synchronizePayrollConfiguration($actor, $payroll->id, payrollSyncVersions($payroll)))
         ->toThrow(AuthorizationException::class);
 });
 
@@ -594,9 +543,7 @@ it('rejects synchronization for final and paid payrolls', function (PayrollStatu
     $service = app(PayrollFixService::class);
     $actor = payrollSyncUser();
 
-    expect(fn () => $service->synchronizeAttendance($actor, $payroll->id, payrollSyncVersions($payroll)))
-        ->toThrow(ValidationException::class)
-        ->and(fn () => $service->synchronizePayrollConfiguration($actor, $payroll->id, payrollSyncVersions($payroll)))
+    expect(fn () => $service->synchronizePayrollConfiguration($actor, $payroll->id, payrollSyncVersions($payroll)))
         ->toThrow(ValidationException::class);
 
     expect($item->fresh()->quantity)->toBe('5.00')
@@ -793,7 +740,7 @@ it('keeps modal open refreshes state and warns before discarding unsaved input',
 
     $modal = Livewire::actingAs(payrollSyncUser(User::ROLE_ADMIN_PAYROLL))
         ->test(PayrollFix::class, ['payroll' => $payroll, 'modal' => true])
-        ->assertSee('Sinkronisasi Absensi')
+        ->assertDontSeeHtml('wire:click="openAttendanceSyncConfirmation"')
         ->assertSee('Sinkronisasi Payroll')
         ->set('amountInputs.'.$item->id, '275000')
         ->call('openPayrollSyncConfirmation')
@@ -860,7 +807,7 @@ it('keeps the modal open and refreshes state after adding and removing synchroni
         ->and($payroll->fresh()->net_amount)->toBe('125.00');
 });
 
-it('shows an informational notification when attendance-based items do not exist', function () {
+it('does not expose direct attendance synchronization actions outside Input Data Payroll', function () {
     $unit = payrollSyncUnit();
     $employee = payrollSyncEmployee($unit);
     $payroll = payrollSyncPayroll($employee, $unit);
@@ -869,15 +816,18 @@ it('shows an informational notification when attendance-based items do not exist
 
     Livewire::actingAs(payrollSyncUser(User::ROLE_ADMIN_PAYROLL))
         ->test(PayrollFix::class, ['payroll' => $payroll, 'modal' => true])
-        ->call('openAttendanceSyncConfirmation')
-        ->call('synchronizeAttendance')
-        ->assertSet('isModal', true)
-        ->assertSet('syncConfirmation', '')
-        ->assertDispatched(
-            'annur-toast',
-            message: 'Tidak ada komponen berbasis absensi pada payroll ini.',
-            type: 'info',
-        );
+        ->assertDontSeeHtml('wire:click="openAttendanceSyncConfirmation"')
+        ->assertSee('Sinkronisasi Payroll');
+
+    Livewire::actingAs(payrollSyncUser(User::ROLE_ADMIN_PAYROLL))
+        ->test(MonthlyPayrollManagement::class)
+        ->assertDontSeeHtml('data-testid="monthly-sync-attendance"')
+        ->assertSeeHtml('data-testid="monthly-sync-payroll"');
+
+    expect(method_exists(PayrollFix::class, 'openAttendanceSyncConfirmation'))->toBeFalse()
+        ->and(method_exists(PayrollFix::class, 'synchronizeAttendance'))->toBeFalse()
+        ->and(method_exists(MonthlyPayrollManagement::class, 'openAttendanceSyncConfirmation'))->toBeFalse()
+        ->and(method_exists(MonthlyPayrollManagement::class, 'synchronizeAttendance'))->toBeFalse();
 });
 
 it('keeps final and paid synchronization controls hidden', function (PayrollStatus $status, PayrollPaymentStatus $paymentStatus) {

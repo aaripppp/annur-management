@@ -161,8 +161,60 @@ it('applies export eligibility and payment filters without exposing bank details
         ->and($allPreview['unpaid_count'])->toBe(1)
         ->and($allPreview['paid_count'])->toBe(1)
         ->and($allPreview['ineligible_count'])->toBe(4)
+        ->and($allPreview['cash_skipped_count'])->toBe(1)
         ->and(json_encode($allPreview))->not->toContain('001234567890123456')
         ->and(json_encode($allPreview))->not->toContain((string) $unpaid->bank_account_holder_name);
+});
+
+it('exports only transfer payrolls from a mixed selection and clearly rejects an all-cash export', function () {
+    $actor = bankTransferUser();
+    $unit = bankTransferUnit();
+    $transfer = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-TRANSFER'), $unit);
+    $cash = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-CASH'), $unit, [
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
+    ]);
+    $service = app(PayrollBankTransferExportService::class);
+    $preview = $service->preview($actor, [$transfer->id, $cash->id], PayrollBankTransferExportService::FILTER_UNPAID);
+    $export = $service->create($actor, [$transfer->id, $cash->id], PayrollBankTransferExportService::FILTER_UNPAID, $preview['versions']);
+
+    try {
+        $flat = collect(readBankTransferWorkbook($export['path'])['rows'])->flatten()->all();
+
+        expect($preview['export_count'])->toBe(1)
+            ->and($preview['cash_skipped_count'])->toBe(1)
+            ->and($preview['ineligible_count'])->toBe(1)
+            ->and($export['row_count'])->toBe(1)
+            ->and($flat)->toContain('NIP-TRANSFER')
+            ->and($flat)->not->toContain('NIP-CASH');
+    } finally {
+        @unlink($export['path']);
+    }
+
+    $cashPreview = $service->preview($actor, [$cash->id], PayrollBankTransferExportService::FILTER_UNPAID);
+
+    expect(fn () => $service->create($actor, [$cash->id], PayrollBankTransferExportService::FILTER_UNPAID, $cashPreview['versions']))
+        ->toThrow(ValidationException::class, 'Tidak ada payroll Transfer Bank untuk diexport. 1 payroll Tunai dilewati.');
+});
+
+it('never treats a partial bank snapshot as valid cash', function () {
+    $actor = bankTransferUser();
+    $unit = bankTransferUnit();
+    $partial = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-PARTIAL'), $unit, [
+        'bank_name' => 'BSI',
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
+    ]);
+
+    $preview = app(PayrollBankTransferExportService::class)
+        ->preview($actor, [$partial->id], PayrollBankTransferExportService::FILTER_UNPAID);
+
+    expect($preview['export_count'])->toBe(0)
+        ->and($preview['cash_skipped_count'])->toBe(0)
+        ->and($preview['ineligible_reasons'][0]['reason'])->toBe('Snapshot metode pembayaran/rekening tidak valid.');
 });
 
 it('creates a safe and formatted xlsx from payroll snapshots while remaining read only', function () {
@@ -350,6 +402,28 @@ it('shows an empty export preview when selected payrolls are not eligible', func
         ->assertSet('bankTransferExportPreview.export_count', 0)
         ->assertSet('bankTransferExportPreview.ineligible_count', 1)
         ->assertSee('Payroll masih Draft.')
+        ->assertSeeHtml('data-testid="download-bank-transfer-export" disabled');
+});
+
+it('shows a clear disabled export state when the entire selection is cash', function () {
+    $actor = bankTransferUser();
+    $unit = bankTransferUnit();
+    $cash = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-UI-CASH'), $unit, [
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
+    ]);
+
+    Livewire::actingAs($actor)
+        ->test(MonthlyPayrollManagement::class)
+        ->set('month', 12)
+        ->set('year', 2026)
+        ->call('setPayrollSelection', $cash->id, true)
+        ->call('openBankTransferExport')
+        ->assertSet('bankTransferExportPreview.export_count', 0)
+        ->assertSet('bankTransferExportPreview.cash_skipped_count', 1)
+        ->assertSee('Metode pembayaran Tunai. Payroll dilewati dari export transfer bank.')
         ->assertSeeHtml('data-testid="download-bank-transfer-export" disabled');
 });
 

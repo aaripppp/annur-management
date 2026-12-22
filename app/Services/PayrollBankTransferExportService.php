@@ -13,6 +13,10 @@ use Illuminate\Validation\ValidationException;
 
 class PayrollBankTransferExportService
 {
+    private const CASH_SKIP_REASON = 'Metode pembayaran Tunai. Payroll dilewati dari export transfer bank.';
+
+    private const CORRUPT_SNAPSHOT_REASON = 'Snapshot metode pembayaran/rekening tidak valid.';
+
     public const FILTER_UNPAID = 'unpaid';
 
     public const FILTER_PAID = 'paid';
@@ -28,6 +32,7 @@ class PayrollBankTransferExportService
      * @return array{
      *   selected_count:int,
      *   export_count:int,
+     *   cash_skipped_count:int,
      *   ineligible_count:int,
      *   total_net_amount:string,
      *   unpaid_count:int,
@@ -48,6 +53,7 @@ class PayrollBankTransferExportService
         $preview = [
             'selected_count' => count($ids),
             'export_count' => 0,
+            'cash_skipped_count' => 0,
             'ineligible_count' => 0,
             'total_net_amount' => '0.00',
             'unpaid_count' => 0,
@@ -73,6 +79,10 @@ class PayrollBankTransferExportService
             $reason = $this->ineligibilityReason($payroll, $paymentFilter);
 
             if ($reason !== null) {
+                if ($reason === self::CASH_SKIP_REASON) {
+                    $preview['cash_skipped_count']++;
+                }
+
                 $this->addReason($reasonCounts, $reason);
 
                 continue;
@@ -120,6 +130,7 @@ class PayrollBankTransferExportService
         $paidCount = 0;
         $paidTotal = '0.00';
         $periodPayroll = null;
+        $cashSkippedCount = 0;
 
         foreach ($ids as $payrollId) {
             $payroll = $payrolls->get($payrollId);
@@ -138,7 +149,13 @@ class PayrollBankTransferExportService
                 ]);
             }
 
-            if ($this->ineligibilityReason($payroll, $paymentFilter) !== null) {
+            $reason = $this->ineligibilityReason($payroll, $paymentFilter);
+
+            if ($reason !== null) {
+                if ($reason === self::CASH_SKIP_REASON) {
+                    $cashSkippedCount++;
+                }
+
                 continue;
             }
 
@@ -174,7 +191,9 @@ class PayrollBankTransferExportService
 
         if ($rows === [] || ! $periodPayroll instanceof Payroll) {
             throw ValidationException::withMessages([
-                'exportTransfer' => 'Tidak ada payroll eligible untuk diexport.',
+                'exportTransfer' => $cashSkippedCount > 0
+                    ? "Tidak ada payroll Transfer Bank untuk diexport. {$cashSkippedCount} payroll Tunai dilewati."
+                    : 'Tidak ada payroll eligible untuk diexport.',
             ]);
         }
 
@@ -230,11 +249,8 @@ class PayrollBankTransferExportService
             return 'Gaji bersih negatif tidak dapat diexport.';
         }
 
-        if ($payroll->finalized_at === null || $payroll->finalized_by === null || $payroll->bank_snapshot_at === null
-            || trim((string) ($payroll->bank_name ?? '')) === ''
-            || trim((string) ($payroll->bank_account_number ?? '')) === ''
-            || trim((string) ($payroll->bank_account_holder_name ?? '')) === '') {
-            return 'Snapshot rekening/finalisasi tidak lengkap.';
+        if ($payroll->finalized_at === null || $payroll->finalized_by === null) {
+            return 'Snapshot finalisasi tidak lengkap.';
         }
 
         if ($paymentFilter === self::FILTER_UNPAID && $payroll->payment_status !== PayrollPaymentStatus::Unpaid) {
@@ -245,7 +261,37 @@ class PayrollBankTransferExportService
             return 'Status pembayaran tidak sesuai filter Sudah Dibayar.';
         }
 
+        $snapshotType = $this->paymentSnapshotType($payroll);
+
+        if ($snapshotType === 'cash') {
+            return self::CASH_SKIP_REASON;
+        }
+
+        if ($snapshotType !== 'transfer') {
+            return self::CORRUPT_SNAPSHOT_REASON;
+        }
+
         return null;
+    }
+
+    private function paymentSnapshotType(Payroll $payroll): string
+    {
+        $values = [
+            $payroll->bank_name,
+            $payroll->bank_account_number,
+            $payroll->bank_account_holder_name,
+        ];
+
+        if (collect($values)->every(fn (mixed $value): bool => $value === null) && $payroll->bank_snapshot_at === null) {
+            return 'cash';
+        }
+
+        if (collect($values)->every(fn (mixed $value): bool => is_string($value) && trim($value) !== '')
+            && $payroll->bank_snapshot_at !== null) {
+            return 'transfer';
+        }
+
+        return 'corrupt';
     }
 
     /** @param array<string,int> $reasonCounts */
