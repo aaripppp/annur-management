@@ -8,8 +8,13 @@
             $errors->getBag('updatePassword')->toArray(),
             session('employee_profile_password_errors', []),
         ));
+        $biodataErrors = new \Illuminate\Support\MessageBag(array_merge_recursive(
+            $errors->getBag('employeeBiodata')->toArray(),
+            session('employee_biodata_errors', []),
+        ));
         $initialSheet = session('employee_profile_sheet')
-            ?? ($passwordErrors->any() ? 'password' : ($profileErrors->any() ? 'email' : null));
+            ?? ($biodataErrors->any() ? 'biodata' : ($passwordErrors->any() ? 'password' : ($profileErrors->any() ? 'email' : null)));
+        $initialBiodataEditing = (bool) session('employee_biodata_editing', $biodataErrors->any());
         $emptyLabel = 'Belum diisi';
         $displayValue = static function (mixed $value) use ($emptyLabel): mixed {
             if ($value === null || (is_string($value) && trim($value) === '')) {

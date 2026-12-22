@@ -39,6 +39,13 @@ class EmployeePolicy
         return $this->canManage($user);
     }
 
+    public function updateOwnBiodata(User $user, Employee $employee): bool
+    {
+        return $user->isActive()
+            && $user->isEmployee()
+            && $employee->user_id === $user->id;
+    }
+
     public function import(User $user): bool
     {
         return $user->isActive() && ($user->isSuperAdmin() || $user->isAdminKepegawaian());

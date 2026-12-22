@@ -2,11 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\EmployeeEducationLevel;
+use App\Enums\EmployeeMaritalStatus;
+use App\Http\Requests\EmployeeSelfBiodataUpdateRequest;
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Models\User;
+use App\Services\EmployeeSelfBiodataService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class ProfileController extends Controller
@@ -50,6 +56,8 @@ class ProfileController extends Controller
                 'activeAssignments' => $activeAssignments,
                 'primaryAssignment' => $primaryAssignment,
                 'bankAccount' => $employee->bankAccount,
+                'employeeEducationLevels' => EmployeeEducationLevel::options(),
+                'employeeMaritalStatuses' => EmployeeMaritalStatus::options(),
             ]);
         }
 
@@ -83,6 +91,37 @@ class ProfileController extends Controller
             'type' => 'success',
             'message' => 'Profil berhasil diperbarui.',
         ]);
+    }
+
+    public function updateEmployeeBiodata(
+        EmployeeSelfBiodataUpdateRequest $request,
+        EmployeeSelfBiodataService $service,
+    ): RedirectResponse {
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403);
+
+        try {
+            $service->update($actor, $request->validated());
+        } catch (ValidationException $exception) {
+            return Redirect::route('employee.profile.edit')
+                ->withErrors($exception->errors(), 'employeeBiodata')
+                ->withInput($request->safeOldInput())
+                ->with('employee_profile_sheet', 'biodata')
+                ->with('employee_biodata_editing', true)
+                ->with('employee_biodata_errors', $exception->errors())
+                ->with('profile_notification', [
+                    'type' => 'error',
+                    'message' => collect($exception->errors())->flatten()->first(),
+                ]);
+        }
+
+        return Redirect::route('employee.profile.edit')
+            ->with('employee_profile_sheet', 'biodata')
+            ->with('employee_biodata_editing', false)
+            ->with('profile_notification', [
+                'type' => 'success',
+                'message' => 'Biodata berhasil diperbarui.',
+            ]);
     }
 
     /**

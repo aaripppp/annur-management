@@ -189,6 +189,7 @@ Route::middleware(['auth', 'can:access-employee-portal'])
         Route::get('/slip-gaji/{payroll}/pdf', EmployeePayrollSlipPdfController::class)->middleware(AddPrivateResponseHeaders::class)->name('payslips.pdf');
         Route::get('/profil', [ProfileController::class, 'edit'])->name('profile.edit');
         Route::patch('/profil', [ProfileController::class, 'update'])->name('profile.update');
+        Route::patch('/profil/biodata', [ProfileController::class, 'updateEmployeeBiodata'])->name('profile.biodata.update');
         Route::put('/password', [PasswordController::class, 'update'])->name('password.update');
         Route::post('/logout', [EmployeeAuthenticatedSessionController::class, 'destroy'])->name('logout');
     });

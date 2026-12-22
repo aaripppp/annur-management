@@ -217,6 +217,7 @@ it('allows employee profile email and password changes without changing master i
         ->assertOk()
         ->assertSee('Nama Master')
         ->assertSee('Jabatan Master')
+        ->assertSee(route('employee.profile.biodata.update'), false)
         ->assertDontSee('name="name"', false)
         ->assertDontSee('name="position"', false);
 

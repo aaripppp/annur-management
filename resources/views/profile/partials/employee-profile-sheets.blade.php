@@ -1,13 +1,39 @@
 {{-- Biodata --}}
-<div x-show="activeSheet === 'biodata'" x-cloak class="emp-sheet" role="dialog" aria-modal="true" aria-labelledby="biodata-sheet-title">
+<div
+    x-show="activeSheet === 'biodata'"
+    x-cloak
+    class="emp-sheet"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="biodata-sheet-title"
+    x-data="{
+        editing: @js($initialBiodataEditing),
+        submitting: false,
+        hadErrors: @js($biodataErrors->any()),
+        startEditing() {
+            this.editing = true;
+            this.$nextTick(() => this.$refs.biodataForm?.querySelector('input, select, textarea')?.focus());
+        },
+        cancelEditing() {
+            if (this.hadErrors) {
+                window.location.assign(@js(route('employee.profile.edit')));
+                return;
+            }
+
+            this.$refs.biodataForm?.reset();
+            this.submitting = false;
+            this.editing = false;
+        },
+    }"
+>
     <div class="emp-sheet__backdrop" @click="close()" x-transition.opacity></div>
     <section class="emp-sheet__panel" @click.stop x-transition:enter="transition ease-out duration-200" x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="translate-y-0" x-transition:leave-end="translate-y-full">
         <div class="emp-sheet__handle" aria-hidden="true"></div>
         <header class="emp-sheet__header">
-            <div><p class="emp-sheet__eyebrow">INFORMASI PRIBADI</p><h2 id="biodata-sheet-title">Biodata Saya</h2></div>
+            <div><p class="emp-sheet__eyebrow">INFORMASI PRIBADI</p><h2 id="biodata-sheet-title" x-text="editing ? 'Edit Biodata' : 'Biodata Saya'">{{ $initialBiodataEditing ? 'Edit Biodata' : 'Biodata Saya' }}</h2></div>
             <button type="button" class="emp-sheet__close" data-sheet-close @click="close()" aria-label="Tutup biodata"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </header>
-        <div class="emp-sheet__content">
+        <div x-show="!editing" class="emp-sheet__content">
             <div class="emp-detail-group">
                 <h3>Identitas</h3>
                 <dl class="emp-detail-list">
@@ -49,8 +75,153 @@
                     <div><dt>Nomor HP darurat</dt><dd class="emp-data-mono">{{ $displayValue($employee->emergency_phone) }}</dd></div>
                 </dl>
             </div>
-            <p class="emp-sheet__notice">Hubungi bagian kepegawaian untuk memperbarui biodata.</p>
+            <p class="emp-sheet__notice">Pastikan biodata pribadi Anda selalu sesuai dengan data terbaru.</p>
         </div>
+        <footer x-show="!editing" class="emp-sheet__footer">
+            <button type="button" class="emp-btn emp-btn--primary emp-btn--block" @click="startEditing()">Edit Biodata</button>
+        </footer>
+
+        <form
+            x-show="editing"
+            x-ref="biodataForm"
+            method="POST"
+            action="{{ route('employee.profile.biodata.update') }}"
+            class="emp-biodata-edit"
+            @submit="submitting = true"
+        >
+            @csrf
+            @method('PATCH')
+            <div class="emp-sheet__content emp-biodata-edit__body">
+                <div class="emp-detail-group">
+                    <h3>Identitas</h3>
+                    <div class="emp-biodata-fields">
+                        <div class="emp-readonly-field">
+                            <span class="emp-readonly-field__label">Nama lengkap</span>
+                            <div class="emp-readonly-field__value">
+                                <span>{{ $displayValue($employee->name) }}</span>
+                                <span class="emp-readonly-field__lock" aria-label="Dikelola bagian kepegawaian"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="12" x="4" y="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+                            </div>
+                        </div>
+                        <div class="emp-field">
+                            <label for="biodata-national-id">NIK</label>
+                            <input id="biodata-national-id" name="national_id_number" type="text" value="{{ $employee->national_id_number }}" maxlength="16" inputmode="numeric" autocomplete="off" placeholder="Masukkan 16 digit NIK" class="emp-input emp-data-mono {{ $biodataErrors->has('national_id_number') ? 'is-invalid' : '' }}">
+                            @foreach($biodataErrors->get('national_id_number') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                        <div class="emp-readonly-field">
+                            <span class="emp-readonly-field__label">Jenis kelamin</span>
+                            <div class="emp-readonly-field__value">
+                                <span>{{ $displayValue($employee->gender?->label()) }}</span>
+                                <span class="emp-readonly-field__lock" aria-label="Dikelola bagian kepegawaian"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="12" x="4" y="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+                            </div>
+                        </div>
+                        <div class="emp-readonly-field">
+                            <span class="emp-readonly-field__label">Tempat lahir</span>
+                            <div class="emp-readonly-field__value">
+                                <span>{{ $displayValue($employee->birth_place) }}</span>
+                                <span class="emp-readonly-field__lock" aria-label="Dikelola bagian kepegawaian"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="12" x="4" y="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+                            </div>
+                        </div>
+                        <div class="emp-readonly-field">
+                            <span class="emp-readonly-field__label">Tanggal lahir</span>
+                            <div class="emp-readonly-field__value">
+                                <span>{{ $employee->birth_date?->format('d/m/Y') ?? $emptyLabel }}</span>
+                                <span class="emp-readonly-field__lock" aria-label="Dikelola bagian kepegawaian"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="12" x="4" y="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+                            </div>
+                        </div>
+                        <p class="emp-biodata-lock-note">Perubahan data yang terkunci dapat diajukan melalui bagian kepegawaian.</p>
+                    </div>
+                </div>
+
+                <div class="emp-detail-group">
+                    <h3>Pendidikan</h3>
+                    <div class="emp-biodata-fields">
+                        <div class="emp-field">
+                            <label for="biodata-education-level">Pendidikan terakhir</label>
+                            <select id="biodata-education-level" name="education_level" class="emp-input {{ $biodataErrors->has('education_level') ? 'is-invalid' : '' }}">
+                                <option value="">Belum diisi</option>
+                                @foreach($employeeEducationLevels as $value => $label)<option value="{{ $value }}" @selected(old('education_level', $employee->education_level?->value) === $value)>{{ $label }}</option>@endforeach
+                            </select>
+                            @foreach($biodataErrors->get('education_level') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                        <div class="emp-field">
+                            <label for="biodata-education-major">Jurusan</label>
+                            <input id="biodata-education-major" name="education_major" type="text" value="{{ old('education_major', $employee->education_major) }}" maxlength="150" class="emp-input {{ $biodataErrors->has('education_major') ? 'is-invalid' : '' }}">
+                            @foreach($biodataErrors->get('education_major') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                    </div>
+                </div>
+
+                <div class="emp-detail-group">
+                    <h3>Keluarga</h3>
+                    <div class="emp-biodata-fields">
+                        <div class="emp-field">
+                            <label for="biodata-marital-status">Status pernikahan</label>
+                            <select id="biodata-marital-status" name="marital_status" class="emp-input {{ $biodataErrors->has('marital_status') ? 'is-invalid' : '' }}">
+                                <option value="">Belum diisi</option>
+                                @foreach($employeeMaritalStatuses as $value => $label)<option value="{{ $value }}" @selected(old('marital_status', $employee->marital_status?->value) === $value)>{{ $label }}</option>@endforeach
+                            </select>
+                            @foreach($biodataErrors->get('marital_status') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                        <div class="emp-field">
+                            <label for="biodata-spouse-name">Nama suami/istri</label>
+                            <input id="biodata-spouse-name" name="spouse_name" type="text" value="{{ $employee->spouse_name }}" maxlength="255" autocomplete="off" class="emp-input {{ $biodataErrors->has('spouse_name') ? 'is-invalid' : '' }}">
+                            @foreach($biodataErrors->get('spouse_name') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                        <div class="emp-field">
+                            <label for="biodata-children-count">Jumlah anak</label>
+                            <input id="biodata-children-count" name="children_count" type="number" value="{{ old('children_count', $employee->children_count) }}" min="0" max="65535" inputmode="numeric" class="emp-input {{ $biodataErrors->has('children_count') ? 'is-invalid' : '' }}">
+                            @foreach($biodataErrors->get('children_count') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                    </div>
+                </div>
+
+                <div class="emp-detail-group">
+                    <h3>Kontak</h3>
+                    <div class="emp-biodata-fields">
+                        <div class="emp-field">
+                            <label for="biodata-personal-phone">Nomor HP</label>
+                            <input id="biodata-personal-phone" name="personal_phone" type="tel" value="{{ $employee->personal_phone }}" maxlength="25" inputmode="tel" autocomplete="tel" class="emp-input {{ $biodataErrors->has('personal_phone') ? 'is-invalid' : '' }}">
+                            @foreach($biodataErrors->get('personal_phone') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                        <div class="emp-field">
+                            <label for="biodata-personal-email">Email pribadi</label>
+                            <input id="biodata-personal-email" name="personal_email" type="email" value="{{ $employee->personal_email }}" maxlength="254" autocomplete="email" class="emp-input {{ $biodataErrors->has('personal_email') ? 'is-invalid' : '' }}">
+                            @foreach($biodataErrors->get('personal_email') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                        <div class="emp-field">
+                            <label for="biodata-domicile-address">Alamat domisili</label>
+                            <textarea id="biodata-domicile-address" name="domicile_address" rows="4" maxlength="2000" autocomplete="street-address" class="emp-input {{ $biodataErrors->has('domicile_address') ? 'is-invalid' : '' }}">{{ $employee->domicile_address }}</textarea>
+                            @foreach($biodataErrors->get('domicile_address') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                    </div>
+                </div>
+
+                <div class="emp-detail-group">
+                    <h3>Kontak Darurat</h3>
+                    <div class="emp-biodata-fields">
+                        <div class="emp-field">
+                            <label for="biodata-emergency-name">Nama kontak darurat</label>
+                            <input id="biodata-emergency-name" name="emergency_contact_name" type="text" value="{{ $employee->emergency_contact_name }}" maxlength="255" autocomplete="off" class="emp-input {{ $biodataErrors->has('emergency_contact_name') ? 'is-invalid' : '' }}">
+                            @foreach($biodataErrors->get('emergency_contact_name') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                        <div class="emp-field">
+                            <label for="biodata-emergency-relationship">Hubungan kontak darurat</label>
+                            <input id="biodata-emergency-relationship" name="emergency_contact_relationship" type="text" value="{{ old('emergency_contact_relationship', $employee->emergency_contact_relationship) }}" maxlength="50" class="emp-input {{ $biodataErrors->has('emergency_contact_relationship') ? 'is-invalid' : '' }}">
+                            @foreach($biodataErrors->get('emergency_contact_relationship') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                        <div class="emp-field">
+                            <label for="biodata-emergency-phone">Nomor HP darurat</label>
+                            <input id="biodata-emergency-phone" name="emergency_phone" type="tel" value="{{ $employee->emergency_phone }}" maxlength="25" inputmode="tel" autocomplete="off" class="emp-input {{ $biodataErrors->has('emergency_phone') ? 'is-invalid' : '' }}">
+                            @foreach($biodataErrors->get('emergency_phone') as $message)<p class="emp-field__error" role="alert">{{ $message }}</p>@endforeach
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <footer class="emp-sheet__footer emp-sheet__footer--split">
+                <button type="button" class="emp-btn emp-btn--secondary" :disabled="submitting" @click="cancelEditing()">Batal</button>
+                <button type="submit" class="emp-btn emp-btn--primary" :disabled="submitting"><span x-text="submitting ? 'Menyimpan…' : 'Simpan Perubahan'">Simpan Perubahan</span></button>
+            </footer>
+        </form>
     </section>
 </div>
 
@@ -68,6 +239,7 @@
                 <dl class="emp-detail-list">
                     <div><dt>NIP</dt><dd class="emp-data-mono">{{ $displayValue($employee->employee_number) }}</dd></div>
                     <div><dt>Jenis pegawai</dt><dd>{{ $displayValue($employmentTypeLabel) }}</dd></div>
+                    <div><dt>Status kepegawaian</dt><dd>{{ $displayValue($employee->employment_status?->label()) }}</dd></div>
                     <div><dt>Jabatan</dt><dd>{{ $displayValue($employee->position) }}</dd></div>
                     <div><dt>Status keaktifan</dt><dd><span class="emp-inline-status {{ $isActive ? 'is-active' : 'is-inactive' }}">{{ $isActive ? 'Aktif' : 'Tidak Aktif' }}</span></dd></div>
                     <div><dt>TMT</dt><dd>{{ $employee->joined_at?->format('d/m/Y') ?? $emptyLabel }}</dd></div>
