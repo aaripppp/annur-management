@@ -22,6 +22,7 @@ use App\Models\WorkShift;
 use App\Services\AttendanceRecapService;
 use App\Services\PayrollFixService;
 use App\Services\PayrollQuantityInputService;
+use App\Services\PayrollSynchronizationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -271,9 +272,9 @@ it('synchronizes existing items from latest payroll configuration and replaces c
 
     $result = app(PayrollFixService::class)->synchronizePayrollConfiguration(payrollSyncUser(), $payroll->id, payrollSyncVersions($payroll));
 
-    expect($result)->toBe(['synced_count' => 6, 'changed_count' => 6])
+    expect($result)->toBe(['synced_count' => 6, 'changed_count' => 5])
         ->and($fixedItem->fresh()->amount)->toBe('1000000.00')
-        ->and($manualMonthlyItem->fresh()->amount)->toBe('1500.50')
+        ->and($manualMonthlyItem->fresh()->amount)->toBe('9999.00')
         ->and($attendanceItem->fresh()->quantity)->toBe('2.00')
         ->and($attendanceItem->fresh()->rate)->toBe('60000.00')
         ->and($attendanceItem->fresh()->amount)->toBe('120000.00')
@@ -284,27 +285,92 @@ it('synchronizes existing items from latest payroll configuration and replaces c
         ->and($payroll->items()->count())->toBe($itemCount + 1)
         ->and($payroll->items()->where('payroll_component_id', $notInTransaction->id)->value('amount'))->toBe('999999.00')
         ->and($payroll->fresh()->total_earnings)->toBe('2399999.00')
-        ->and($payroll->fresh()->total_deductions)->toBe('1500.50')
-        ->and($payroll->fresh()->net_amount)->toBe('2398498.50')
+        ->and($payroll->fresh()->total_deductions)->toBe('9999.00')
+        ->and($payroll->fresh()->net_amount)->toBe('2390000.00')
         ->and(DB::table('payroll_components')->orderBy('id')->get()->map(fn (object $row): array => (array) $row)->all())->toBe($masterBefore)
         ->and(DB::table('employee_payroll_components')->orderBy('id')->get()->map(fn (object $row): array => (array) $row)->all())->toBe($configBefore);
 });
 
+it('preserves manual monthly amounts during bulk payroll synchronization', function () {
+    $unit = payrollSyncUnit();
+    $employee = payrollSyncEmployee($unit);
+    $payroll = payrollSyncPayroll($employee, $unit, [
+        'total_earnings' => '590020.00',
+        'total_deductions' => '0.00',
+        'net_amount' => '590020.00',
+    ]);
+    $manualEarning = payrollSyncComponent(PayrollCalculationMethod::ManualMonthlyAmount);
+    $manualDeduction = payrollSyncComponent(PayrollCalculationMethod::ManualMonthlyAmount, PayrollComponentType::Deduction);
+    $newManualEarning = payrollSyncComponent(PayrollCalculationMethod::ManualMonthlyAmount);
+    $fixedEarning = payrollSyncComponent(PayrollCalculationMethod::FixedMonthly);
+    $quantityEarning = payrollSyncComponent(PayrollCalculationMethod::ManualQuantityXRate);
+    $manualEarningItem = payrollSyncItem($payroll, $manualEarning, ['amount' => '500000.00']);
+    $manualDeductionItem = payrollSyncItem($payroll, $manualDeduction, ['amount' => '0.00']);
+    $fixedItem = payrollSyncItem($payroll, $fixedEarning, ['amount' => '90000.00']);
+    $quantityItem = payrollSyncItem($payroll, $quantityEarning, [
+        'quantity' => '2.00',
+        'rate' => '10.00',
+        'amount' => '20.00',
+    ]);
+    payrollSyncConfiguration($employee, $manualDeduction, fixedAmount: '12500.00');
+    payrollSyncConfiguration($employee, $newManualEarning, fixedAmount: '750000.00');
+    payrollSyncConfiguration($employee, $fixedEarning, fixedAmount: '100000.00');
+    payrollSyncConfiguration($employee, $quantityEarning, rate: '30.00');
+
+    $finalEmployee = payrollSyncEmployee($unit);
+    $finalPayroll = payrollSyncPayroll($finalEmployee, $unit, ['status' => PayrollStatus::Final]);
+    $finalItem = payrollSyncItem($finalPayroll, $manualEarning, ['amount' => '700000.00']);
+    payrollSyncConfiguration($finalEmployee, $manualEarning, fixedAmount: '1.00');
+
+    $paidEmployee = payrollSyncEmployee($unit);
+    $paidPayroll = payrollSyncPayroll($paidEmployee, $unit, ['payment_status' => PayrollPaymentStatus::Paid]);
+    $paidItem = payrollSyncItem($paidPayroll, $manualEarning, ['amount' => '800000.00']);
+    payrollSyncConfiguration($paidEmployee, $manualEarning, fixedAmount: '1.00');
+
+    $result = app(PayrollSynchronizationService::class)->synchronizePayrollConfiguration(
+        payrollSyncUser(),
+        2026,
+        12,
+        $unit->id,
+    );
+    $newManualItem = $payroll->items()->where('payroll_component_id', $newManualEarning->id)->firstOrFail();
+
+    expect($result)->toBe(['updated_count' => 1, 'unchanged_count' => 0, 'skipped_count' => 2])
+        ->and($manualEarningItem->fresh()->quantity)->toBeNull()
+        ->and($manualEarningItem->fresh()->rate)->toBeNull()
+        ->and($manualEarningItem->fresh()->amount)->toBe('500000.00')
+        ->and($manualDeductionItem->fresh()->quantity)->toBeNull()
+        ->and($manualDeductionItem->fresh()->rate)->toBeNull()
+        ->and($manualDeductionItem->fresh()->amount)->toBe('0.00')
+        ->and($newManualItem->quantity)->toBeNull()
+        ->and($newManualItem->rate)->toBeNull()
+        ->and($newManualItem->amount)->toBe('0.00')
+        ->and($fixedItem->fresh()->amount)->toBe('100000.00')
+        ->and($quantityItem->fresh()->quantity)->toBe('2.00')
+        ->and($quantityItem->fresh()->rate)->toBe('30.00')
+        ->and($quantityItem->fresh()->amount)->toBe('60.00')
+        ->and($payroll->fresh()->total_earnings)->toBe('600060.00')
+        ->and($payroll->fresh()->total_deductions)->toBe('0.00')
+        ->and($payroll->fresh()->net_amount)->toBe('600060.00')
+        ->and($finalItem->fresh()->amount)->toBe('700000.00')
+        ->and($paidItem->fresh()->amount)->toBe('800000.00');
+});
+
 dataset('payroll calculation method transitions', [
     'fixed to fixed' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::FixedMonthly, null, null, '500.00'],
-    'fixed to manual monthly' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '500.00'],
+    'fixed to manual monthly' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '100.00'],
     'fixed to manual quantity' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::ManualQuantityXRate, '0.00', '10.00', '0.00'],
     'fixed to attendance' => [PayrollCalculationMethod::FixedMonthly, PayrollCalculationMethod::AttendanceQuantityXRate, '0.00', '10.00', '0.00'],
     'manual monthly to fixed' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::FixedMonthly, null, null, '500.00'],
-    'manual monthly unchanged' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '500.00'],
+    'manual monthly unchanged' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '100.00'],
     'manual monthly to manual quantity' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::ManualQuantityXRate, '0.00', '10.00', '0.00'],
     'manual monthly to attendance' => [PayrollCalculationMethod::ManualMonthlyAmount, PayrollCalculationMethod::AttendanceQuantityXRate, '0.00', '10.00', '0.00'],
     'manual quantity to fixed' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::FixedMonthly, null, null, '500.00'],
-    'manual quantity to manual monthly' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '500.00'],
+    'manual quantity to manual monthly' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '8.00'],
     'manual quantity unchanged' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::ManualQuantityXRate, '4.00', '10.00', '40.00'],
     'manual quantity to attendance' => [PayrollCalculationMethod::ManualQuantityXRate, PayrollCalculationMethod::AttendanceQuantityXRate, '0.00', '10.00', '0.00'],
     'attendance to fixed' => [PayrollCalculationMethod::AttendanceQuantityXRate, PayrollCalculationMethod::FixedMonthly, null, null, '500.00'],
-    'attendance to manual monthly' => [PayrollCalculationMethod::AttendanceQuantityXRate, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '500.00'],
+    'attendance to manual monthly' => [PayrollCalculationMethod::AttendanceQuantityXRate, PayrollCalculationMethod::ManualMonthlyAmount, null, null, '8.00'],
     'attendance to manual quantity' => [PayrollCalculationMethod::AttendanceQuantityXRate, PayrollCalculationMethod::ManualQuantityXRate, '0.00', '10.00', '0.00'],
     'attendance unchanged' => [PayrollCalculationMethod::AttendanceQuantityXRate, PayrollCalculationMethod::AttendanceQuantityXRate, '4.00', '10.00', '40.00'],
 ]);

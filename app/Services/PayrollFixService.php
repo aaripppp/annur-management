@@ -321,12 +321,21 @@ class PayrollFixService
         ?EmployeePayrollComponent $configuration,
         ?string $attendanceQuantity,
     ): array {
-        if ($method === PayrollCalculationMethod::FixedMonthly
-            || $method === PayrollCalculationMethod::ManualMonthlyAmount) {
+        if ($method === PayrollCalculationMethod::FixedMonthly) {
             return [
                 'quantity' => null,
                 'rate' => null,
                 'amount' => $this->validatedMoney($configuration?->fixed_amount ?? '0', 'Nominal'),
+            ];
+        }
+
+        if ($method === PayrollCalculationMethod::ManualMonthlyAmount) {
+            return [
+                'quantity' => null,
+                'rate' => null,
+                'amount' => $existingItem === null
+                    ? '0.00'
+                    : $this->validatedMoney($existingItem->amount, 'Nominal'),
             ];
         }
 
