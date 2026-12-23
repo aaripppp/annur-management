@@ -11,11 +11,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PaymentType extends Model
 {
+    public const SYSTEM_KEY_FORM_REGISTRATION = 'FORMULIR_PENDAFTARAN';
+
+    public const SYSTEM_KEY_LAST_YEAR_ARREARS = 'TAGIHAN_TAHUN_LALU';
+
     /** @use HasFactory<PaymentTypeFactory> */
     use HasFactory;
 
     protected $fillable = [
         'name',
+        'system_key',
         'audience',
         'is_active',
         'is_auto_enrolled',

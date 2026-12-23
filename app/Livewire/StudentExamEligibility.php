@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Enums\BillFrequency;
+use App\Enums\PaymentTypeAudience;
 use App\Enums\SchoolLevel;
 use App\Models\AcademicYear;
 use App\Models\PaymentType;
@@ -202,6 +203,12 @@ class StudentExamEligibility extends Component
         }
 
         foreach ($requirements as $requirement) {
+            if ($this->isUnavailablePaymentType($requirement->paymentType)
+                || ($this->containsLastYearArrears($requirement)
+                    && $requirement->billing_frequency !== BillFrequency::OneTime)) {
+                continue;
+            }
+
             if ($requirement->pooledPaymentTypes->count() > 1) {
                 $frequency = $requirement->billing_frequency->value;
                 $this->pooledRequirements[$frequency] = [
@@ -595,6 +602,8 @@ class StudentExamEligibility extends Component
         return collect(BillFrequency::cases())->mapWithKeys(function (BillFrequency $frequency) use ($academicYear, $configuredRequirements, $schoolLevel): array {
             $configuredTypeIds = $configuredRequirements
                 ->filter(fn (StudentExamRequirement $requirement): bool => $requirement->billing_frequency === $frequency)
+                ->reject(fn (StudentExamRequirement $requirement): bool => $frequency !== BillFrequency::OneTime
+                    && $this->containsLastYearArrears($requirement))
                 ->flatMap(function (StudentExamRequirement $requirement): Collection|array {
                     return $requirement->pooledPaymentTypes->isNotEmpty()
                         ? $requirement->pooledPaymentTypes->pluck('id')
@@ -608,24 +617,59 @@ class StudentExamEligibility extends Component
                 ->where(function ($query) use ($academicYear, $configuredTypeIds, $schoolLevel, $frequency): void {
                     $query->whereIn('id', $configuredTypeIds)
                         ->orWhere(function ($availableQuery) use ($academicYear, $schoolLevel, $frequency): void {
-                            $availableQuery->where('is_active', true)
-                                ->whereHas('paymentTypeSchoolLevels', fn ($mappingQuery) => $mappingQuery
-                                    ->where('school_level', $schoolLevel)
-                                    ->where('is_active', true))
-                                ->whereHas('rates', fn ($rateQuery) => $rateQuery
-                                    ->whereIn('class_level', $schoolLevel->classLevels())
-                                    ->where('billing_frequency', $frequency)
-                                    ->whereDate('effective_from', '<=', $academicYear->end_date)
-                                    ->where(fn ($dateQuery) => $dateQuery
-                                        ->whereNull('effective_until')
-                                        ->orWhereDate('effective_until', '>=', $academicYear->start_date)));
+                            $availableQuery
+                                ->where('is_active', true)
+                                ->where('audience', PaymentTypeAudience::Student)
+                                ->where(function ($candidateQuery) use ($academicYear, $schoolLevel, $frequency): void {
+                                    $candidateQuery
+                                        ->where(function ($mappedQuery) use ($academicYear, $schoolLevel, $frequency): void {
+                                            $mappedQuery
+                                                ->whereHas('paymentTypeSchoolLevels', fn ($mappingQuery) => $mappingQuery
+                                                    ->where('school_level', $schoolLevel)
+                                                    ->where('is_active', true))
+                                                ->whereHas('rates', fn ($rateQuery) => $rateQuery
+                                                    ->whereIn('class_level', $schoolLevel->classLevels())
+                                                    ->where('billing_frequency', $frequency)
+                                                    ->whereDate('effective_from', '<=', $academicYear->end_date)
+                                                    ->where(fn ($dateQuery) => $dateQuery
+                                                        ->whereNull('effective_until')
+                                                        ->orWhereDate('effective_until', '>=', $academicYear->start_date)));
+                                        })
+                                        ->when(
+                                            $frequency === BillFrequency::OneTime,
+                                            fn ($lastYearQuery) => $lastYearQuery->orWhere('system_key', PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS)
+                                        );
+                                });
                         });
                 })
                 ->orderBy('name')
-                ->get();
+                ->get()
+                ->reject(fn (PaymentType $paymentType): bool => $this->isUnavailablePaymentType($paymentType))
+                ->values();
 
             return [$frequency->value => $types];
         });
+    }
+
+    private function isIgnoredPaymentType(?PaymentType $paymentType): bool
+    {
+        return $paymentType?->system_key === PaymentType::SYSTEM_KEY_FORM_REGISTRATION
+            || $paymentType?->audience?->value === PaymentTypeAudience::ProspectiveStudent->value;
+    }
+
+    private function isUnavailablePaymentType(?PaymentType $paymentType): bool
+    {
+        return $this->isIgnoredPaymentType($paymentType)
+            || ($paymentType?->system_key === PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS
+                && ! $paymentType->is_active);
+    }
+
+    private function containsLastYearArrears(StudentExamRequirement $requirement): bool
+    {
+        return $requirement->paymentType?->system_key === PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS
+            || $requirement->pooledPaymentTypes->contains(
+                fn (PaymentType $paymentType): bool => $paymentType->system_key === PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS
+            );
     }
 
     private function persistExamFilters(): void

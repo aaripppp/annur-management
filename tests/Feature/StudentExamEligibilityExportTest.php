@@ -208,6 +208,33 @@ it('downloads a valid private workbook with the canonical header and filename', 
     exportEligibilityDeleteResponse($response);
 });
 
+it('exports the aggregated threshold shortfall for all last-year arrears bills', function () {
+    $this->actingAs(exportEligibilityAdmin());
+    [$student, , $academicYear] = exportEligibilityClassStudent('SMP 8 Export Arrears', 8, 'Siswa Arrears Export');
+    $config = StudentEligibilityConfig::query()->firstOrCreate(['school_level' => SchoolLevel::SMP]);
+    $type = makeBillType('Tagihan Tahun Lalu');
+    $type->update(['system_key' => PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS]);
+    exportEligibilityRequirement($config, $type, SchoolLevel::SMP, BillFrequency::OneTime, 50);
+    $firstBill = makeOneTimeBill($student, $type, 1_000_000, '2024/2025');
+    $secondBill = makeOneTimeBill($student, $type, 500_000, '2025/2026');
+
+    $response = $this->get(route('siswa.exam-eligibility.export', ['tahun' => $academicYear->id]))
+        ->assertOk();
+    $path = exportEligibilityPath($response);
+
+    try {
+        $rows = exportEligibilityWorkbook($path)[StudentExamEligibilityReportSpreadsheet::SHEET_NAME]['rows'];
+        $dataRows = exportEligibilityDataRows($rows);
+
+        expect($dataRows)->toHaveCount(1)
+            ->and($dataRows[0][4])->toBe('Tagihan Tahun Lalu')
+            ->and($dataRows[0][6])->toBe(750_000)
+            ->and($dataRows[0][7])->toBe(750_000);
+    } finally {
+        @unlink($path);
+    }
+});
+
 it('blocks TU unit from exporting through the boundary', function () {
     $this->actingAs(exportEligibilityAdmin(User::ROLE_TU_UNIT, ['school_level' => SchoolLevel::SMP]))
         ->get(route('siswa.exam-eligibility.export'))
@@ -502,7 +529,7 @@ it('reports a pooled shortfall relative to the minimum instead of summing member
         ->and($rows[0][6])->not->toBe(1_400_000);
 });
 
-it('reports pooled missing members as textual rows without fabricating amounts', function () {
+it('ignores pooled members without bills when calculating the existing-bill shortfall', function () {
     $this->actingAs(exportEligibilityAdmin());
     [$student] = makeEnrolledStudent(SchoolLevel::SMP);
     $config = StudentEligibilityConfig::query()->firstOrCreate(['school_level' => SchoolLevel::SMP]);
@@ -517,12 +544,12 @@ it('reports pooled missing members as textual rows without fabricating amounts',
     exportEligibilityDeleteResponse($response);
 
     expect($rows)->toHaveCount(1)
-        ->and($rows[0][4])->toBe('Uang Kegiatan')
-        ->and($rows[0][6])->toBe('Tagihan belum tersedia')
-        ->and($rows[0][7])->toBe(0);
+        ->and($rows[0][4])->toBe('Uang Buku + Uang Kegiatan')
+        ->and($rows[0][6])->toBe(500_000)
+        ->and($rows[0][7])->toBe(500_000);
 });
 
-it('reports a non-pooled missing bill as a textual row without a fabricated amount', function () {
+it('exports only the neutral fallback when a non-pooled bill is missing', function () {
     $this->actingAs(exportEligibilityAdmin());
     [$student] = makeEnrolledStudent(SchoolLevel::SMP);
     $config = StudentEligibilityConfig::query()->firstOrCreate(['school_level' => SchoolLevel::SMP]);
@@ -534,9 +561,8 @@ it('reports a non-pooled missing bill as a textual row without a fabricated amou
     exportEligibilityDeleteResponse($response);
 
     expect($rows)->toHaveCount(1)
-        ->and($rows[0][4])->toBe('SPP Tanpa Tagihan')
-        ->and($rows[0][6])->toBe('Tagihan belum tersedia')
-        ->and($rows[0][7])->toBe(0);
+        ->and($rows[0][4])->toBe('Tidak ada tagihan belum terpenuhi')
+        ->and($rows[0][6])->toBe(0);
 });
 
 it('renders one export button preserving the active filters', function () {
@@ -716,7 +742,7 @@ it('keeps non SPP monthly and yearly bills separate and after the SPP group', fu
         ->and($sheet['merge_cells'])->toContain('A5:A7');
 });
 
-it('preserves the missing bill note for a monthly SPP component without fabricating an amount', function () {
+it('does not export a missing monthly SPP component', function () {
     $this->actingAs(exportEligibilityAdmin());
     [$student] = makeEnrolledStudent(SchoolLevel::SMP);
     $student->forceFill(['entry_date' => '2026-07-01', 'created_at' => '2026-07-01 00:00:00'])->save();
@@ -736,11 +762,9 @@ it('preserves the missing bill note for a monthly SPP component without fabricat
 
     expect($rows[5][4])->toBe('SPP')
         ->and($rows[5][6])->toBe(970_000)
-        ->and($rows[6][4])->toBe('Ekskul')
-        ->and($rows[6][6])->toBe('Tagihan belum tersedia')
-        ->and($rows[7][0])->toBe('GRAND TOTAL')
-        ->and($rows[7][7])->toBe(970_000)
-        ->and($sheet['merge_cells'])->toContain('A5:A6');
+        ->and($rows[6][0])->toBe('GRAND TOTAL')
+        ->and($rows[6][7])->toBe(970_000)
+        ->and(collect($rows)->pluck(4)->doesntContain('Ekskul'));
 });
 
 it('orders students by jenjang then class level then name in the export', function () {

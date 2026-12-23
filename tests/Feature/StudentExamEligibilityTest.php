@@ -182,7 +182,7 @@ it('uses adjusted effective targets and applies yearly percentage thresholds pre
         ->and($failing['is_eligible'])->toBeFalse();
 });
 
-it('excludes cancelled allocations and distinguishes not applicable from missing bills', function () {
+it('excludes cancelled allocations and treats unavailable bills as not applicable', function () {
     $exam = makeStudentExam('UTS Status Aman');
     [$student] = makeEnrolledStudent(SchoolLevel::SMP);
     $cancelledType = makeApplicableExamType($student, 'Iuran Dibatalkan', SchoolLevel::SMP, 8);
@@ -203,15 +203,14 @@ it('excludes cancelled allocations and distinguishes not applicable from missing
 
     $result = app(StudentExamEligibilityService::class)->evaluate($exam, $student);
     $statuses = collect($result['requirements'])->pluck('status', 'payment_type_name');
-
     expect($statuses['Iuran Dibatalkan'])->toBe(StudentExamEligibilityService::STATUS_FAIL)
-        ->and($statuses['Iuran Hilang'])->toBe(StudentExamEligibilityService::STATUS_MISSING_BILL)
+        ->and($statuses['Iuran Hilang'])->toBe(StudentExamEligibilityService::STATUS_NOT_APPLICABLE)
         ->and($statuses['Iuran Tidak Berlaku'])->toBe(StudentExamEligibilityService::STATUS_NOT_APPLICABLE)
-        ->and($result['applicable_count'])->toBe(2)
+        ->and($result['applicable_count'])->toBe(1)
         ->and($result['satisfied_count'])->toBe(0)
         ->and($result['progress_percentage'])->toBe(0.0)
         ->and($result['is_eligible'])->toBeFalse()
-        ->and($result['unmet_reasons'])->toContain('Tagihan Iuran Hilang September 2026 seharusnya berlaku tetapi StudentBill belum tersedia.')
+        ->and($result['unmet_reasons'])->not->toContain('Tagihan Iuran Hilang September 2026 seharusnya berlaku tetapi StudentBill belum tersedia.')
         ->and(collect($result['requirements'])->sum('paid'))->toBe(0.0);
 });
 
@@ -259,9 +258,9 @@ it('evaluates explicitly pooled yearly types as one capped cent-precise requirem
     $missing = $service->evaluate($exam->fresh(), $student);
 
     expect($missing['requirements'])->toHaveCount(1)
-        ->and($missing['requirements'][0]['status'])->toBe(StudentExamEligibilityService::STATUS_MISSING_BILL)
-        ->and($missing['is_eligible'])->toBeFalse()
-        ->and($missing['unmet_reasons'][0])->toContain('Dana Wajib Tanpa Tagihan');
+        ->and($missing['requirements'][0]['status'])->toBe(StudentExamEligibilityService::STATUS_PASS)
+        ->and($missing['is_eligible'])->toBeTrue()
+        ->and($missing['unmet_reasons'])->toBe([]);
 });
 
 it('keeps the fifty percent pooled example as one evaluation without mutating billing data', function () {
@@ -323,7 +322,7 @@ it('ignores a disabled pooled requirement while evaluating other active requirem
         ->and($result['is_eligible'])->toBeTrue();
 });
 
-it('expects a non-monthly bill when its rate starts later in the academic year', function () {
+it('ignores a non-monthly period without an existing bill when its rate starts later in the academic year', function () {
     $exam = makeStudentExam('UTS Tarif Pertengahan Tahun');
     [$student] = makeEnrolledStudent(SchoolLevel::SMP);
     $type = makeApplicableExamType($student, 'Program Semester Genap', SchoolLevel::SMP, 8, BillFrequency::Yearly);
@@ -332,9 +331,9 @@ it('expects a non-monthly bill when its rate starts later in the academic year',
 
     $result = app(StudentExamEligibilityService::class)->evaluate($exam, $student);
 
-    expect($result['requirements'][0]['status'])->toBe(StudentExamEligibilityService::STATUS_MISSING_BILL)
-        ->and($result['applicable_count'])->toBe(1)
-        ->and($result['is_eligible'])->toBeFalse();
+    expect($result['requirements'][0]['status'])->toBe(StudentExamEligibilityService::STATUS_NOT_APPLICABLE)
+        ->and($result['applicable_count'])->toBe(0)
+        ->and($result['is_eligible'])->toBeTrue();
 });
 
 it('excludes a non-monthly type when its rate and student setting windows do not overlap', function () {
@@ -352,6 +351,26 @@ it('excludes a non-monthly type when its rate and student setting windows do not
 
     expect($result['requirements'][0]['status'])->toBe(StudentExamEligibilityService::STATUS_NOT_APPLICABLE)
         ->and($result['applicable_count'])->toBe(0);
+});
+
+it('treats missing bills as not applicable across all frequencies', function () {
+    $exam = makeStudentExam('UTS Existing Bills Only');
+    [$student] = makeEnrolledStudent(SchoolLevel::SMP);
+    $monthlyType = makeApplicableExamType($student, 'SPP Tanpa Bill', SchoolLevel::SMP, 8, BillFrequency::Monthly);
+    $yearlyType = makeApplicableExamType($student, 'Tahunan Tanpa Bill', SchoolLevel::SMP, 8, BillFrequency::Yearly);
+    $oneTimeType = makeApplicableExamType($student, 'Satu Kali Tanpa Bill', SchoolLevel::SMP, 8, BillFrequency::OneTime);
+    makeExamRequirement($exam, $monthlyType, SchoolLevel::SMP, BillFrequency::Monthly, 100, '2026-07-01', '2026-07-01');
+    makeExamRequirement($exam, $yearlyType, SchoolLevel::SMP, BillFrequency::Yearly, 100);
+    makeExamRequirement($exam, $oneTimeType, SchoolLevel::SMP, BillFrequency::OneTime, 100);
+
+    $result = app(StudentExamEligibilityService::class)->evaluate($exam, $student);
+
+    expect(collect($result['requirements'])->pluck('status')->unique()->all())
+        ->toBe([StudentExamEligibilityService::STATUS_NOT_APPLICABLE])
+        ->and($result['applicable_count'])->toBe(0)
+        ->and($result['progress_percentage'])->toBe(100.0)
+        ->and($result['unmet_reasons'])->toBe([])
+        ->and($result['is_eligible'])->toBeTrue();
 });
 
 it('scopes config-owned pooled yearly eligibility strictly to the selected academic year including promotion targets', function () {
@@ -581,6 +600,95 @@ it('keeps one-time Uang Pangkal independent from the yearly pool when evaluating
         ->and($pangkalEvaluation['paid'])->toBe(500_000.0)
         ->and($pangkalEvaluation['status'])->toBe(StudentExamEligibilityService::STATUS_PASS)
         ->and($result['is_eligible'])->toBeFalse();
+});
+
+it('ignores legacy registration criteria and aggregates every last-year arrears bill', function () {
+    $exam = makeStudentExam('UTS Tagihan Tahun Lalu');
+    [$student] = makeEnrolledStudent(SchoolLevel::SMP);
+    $lastYearArrears = makeBillType('Tagihan Tahun Lalu');
+    $lastYearArrears->update(['system_key' => PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS]);
+    $registration = PaymentType::query()->where('system_key', PaymentType::SYSTEM_KEY_FORM_REGISTRATION)->firstOrFail();
+    $config = StudentEligibilityConfig::query()->firstOrCreate(['school_level' => SchoolLevel::SMP]);
+    StudentExamRequirement::factory()->create([
+        'student_exam_id' => null,
+        'student_eligibility_config_id' => $config->id,
+        'school_level' => SchoolLevel::SMP,
+        'payment_type_id' => $lastYearArrears->id,
+        'billing_frequency' => BillFrequency::OneTime,
+        'required_percentage' => 50,
+        'is_active' => true,
+    ]);
+    StudentExamRequirement::factory()->create([
+        'student_exam_id' => null,
+        'student_eligibility_config_id' => $config->id,
+        'school_level' => SchoolLevel::SMP,
+        'payment_type_id' => $registration->id,
+        'billing_frequency' => BillFrequency::OneTime,
+        'required_percentage' => 100,
+        'is_active' => true,
+    ]);
+    $firstBill = makeOneTimeBill($student, $lastYearArrears, 1_000_000, '2024/2025');
+    $secondBill = makeOneTimeBill($student, $lastYearArrears, 500_000, '2025/2026');
+    BillAdjustment::factory()->create(['bill_id' => $firstBill->id, 'amount' => -100_000]);
+    createExamBillAllocation($firstBill, 300_000);
+    createExamBillAllocation($secondBill, 300_000);
+
+    $requirements = StudentExamRequirement::query()
+        ->where('student_eligibility_config_id', $config->id)
+        ->with(['paymentType', 'pooledPaymentTypes'])
+        ->get();
+    $result = app(StudentExamEligibilityService::class)->evaluateCriteria(
+        AcademicYear::query()->where('is_active', true)->firstOrFail(),
+        $requirements,
+        $student,
+    );
+
+    expect($result['requirements'])->toHaveCount(1)
+        ->and($result['requirements'][0]['payment_type_name'])->toBe('Tagihan Tahun Lalu')
+        ->and($result['requirements'][0]['target'])->toBe(1_400_000.0)
+        ->and($result['requirements'][0]['paid'])->toBe(600_000.0)
+        ->and($result['requirements'][0]['percentage'])->toBe(42.86)
+        ->and($result['requirements'][0]['required_amount'])->toBe(700_000.0)
+        ->and($result['requirements'][0]['status'])->toBe(StudentExamEligibilityService::STATUS_FAIL)
+        ->and($result['requirements'][0]['bill_results'])->toHaveCount(2);
+
+    createExamBillAllocation($secondBill, 100_000);
+    $passing = app(StudentExamEligibilityService::class)->evaluateCriteria(
+        AcademicYear::query()->where('is_active', true)->firstOrFail(),
+        $requirements,
+        $student,
+    );
+
+    expect($passing['requirements'][0]['status'])->toBe(StudentExamEligibilityService::STATUS_PASS)
+        ->and($passing['requirements'][0]['percentage'])->toBe(50.0)
+        ->and($passing['is_eligible'])->toBeTrue();
+});
+
+it('treats a student without last-year arrears as not applicable', function () {
+    $exam = makeStudentExam('UTS Tanpa Tagihan Tahun Lalu');
+    [$student] = makeEnrolledStudent(SchoolLevel::SMP);
+    $type = makeBillType('Tagihan Tahun Lalu');
+    $type->update(['system_key' => PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS]);
+    $requirement = makeExamRequirement($exam, $type, SchoolLevel::SMP, BillFrequency::OneTime, 100);
+    $result = app(StudentExamEligibilityService::class)->evaluate($exam, $student);
+
+    expect($result['requirements'][0]['requirement_id'])->toBe($requirement->id)
+        ->and($result['requirements'][0]['status'])->toBe(StudentExamEligibilityService::STATUS_NOT_APPLICABLE)
+        ->and($result['applicable_count'])->toBe(0)
+        ->and($result['is_eligible'])->toBeTrue();
+});
+
+it('ignores a last-year arrears requirement saved with the wrong frequency', function () {
+    $exam = makeStudentExam('UTS Frequency Legacy');
+    [$student] = makeEnrolledStudent(SchoolLevel::SMP);
+    $type = makeBillType('Tagihan Tahun Lalu');
+    $type->update(['system_key' => PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS]);
+    makeExamRequirement($exam, $type, SchoolLevel::SMP, BillFrequency::Monthly, 100, '2026-09-01', '2026-09-01');
+
+    $result = app(StudentExamEligibilityService::class)->evaluate($exam, $student);
+
+    expect($result['requirements'])->toBe([])
+        ->and($result['applicable_count'])->toBe(0);
 });
 
 it('never counts daycare payments toward config-owned eligibility pools', function () {

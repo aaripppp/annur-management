@@ -93,7 +93,7 @@ it('creates a terminal student with one historical active enrollment and no bill
         ->and($student->class_id)->toBe($this->historicalClass->id)
         ->and($enrollment->academic_year_id)->toBe($this->historicalYear->id)
         ->and($enrollment->school_class_id)->toBe($this->historicalClass->id)
-        ->and($enrollment->status)->toBe('active')
+        ->and($enrollment->status)->toBe($status === StudentStatus::Graduated->value ? 'lulus' : 'active')
         ->and($student->bills()->count())->toBe(0)
         ->and($student->paymentSettings()->count())->toBe(0);
 })->with([

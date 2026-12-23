@@ -85,7 +85,11 @@ class StudentCreationService
             $student = Student::create($data);
 
             if ($status !== StudentStatus::Active) {
-                $this->createEnrollment($student, $entryYear);
+                $this->createEnrollment(
+                    $student,
+                    $entryYear,
+                    $status === StudentStatus::Graduated ? StudentStatus::Graduated->value : 'active',
+                );
 
                 return $student;
             }
@@ -168,8 +172,11 @@ class StudentCreationService
      * tersebut. Jika tidak, buat enrollment untuk tahun ajaran aktif
      * saat ini.
      */
-    protected function createEnrollment(Student $student, ?AcademicYear $entryYear): void
-    {
+    protected function createEnrollment(
+        Student $student,
+        ?AcademicYear $entryYear,
+        string $enrollmentStatus = 'active',
+    ): void {
         $year = $entryYear ?? AcademicYear::active();
 
         if ($year === null) {
@@ -183,7 +190,7 @@ class StudentCreationService
             ],
             [
                 'school_class_id' => $student->class_id,
-                'status' => 'active',
+                'status' => $enrollmentStatus,
             ]
         );
     }

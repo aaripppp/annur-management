@@ -222,6 +222,35 @@ it('saves criteria only for the selected level and persists them without an exam
     ]);
 });
 
+it('shows last-year arrears for every level without showing registration forms', function () {
+    $this->actingAs(User::factory()->create());
+    $lastYearArrears = makeBillType('Tagihan Tahun Lalu');
+    $lastYearArrears->update(['system_key' => PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS]);
+    $registration = PaymentType::query()->where('system_key', PaymentType::SYSTEM_KEY_FORM_REGISTRATION)->firstOrFail();
+
+    $page = Livewire::test(StudentExamEligibility::class);
+
+    foreach (SchoolLevel::cases() as $level) {
+        $page->call('openRequirements', $level->value)
+            ->assertSee('Tagihan Tahun Lalu')
+            ->assertDontSee('Formulir Pendaftaran')
+            ->assertSet("selectedRequirements.one_time.{$lastYearArrears->id}", false)
+            ->assertSet("requirementPercentages.one_time.{$lastYearArrears->id}", '100');
+    }
+});
+
+it('only exposes last-year arrears under the one-time frequency', function () {
+    $this->actingAs(User::factory()->create());
+    $lastYearArrears = makeBillType('Tagihan Tahun Lalu');
+    $lastYearArrears->update(['system_key' => PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS]);
+
+    Livewire::test(StudentExamEligibility::class)
+        ->call('openRequirements', SchoolLevel::SMP->value)
+        ->assertSet('selectedRequirements.monthly', null)
+        ->assertSet('selectedRequirements.yearly', null)
+        ->assertSet("selectedRequirements.one_time.{$lastYearArrears->id}", false);
+});
+
 it('persists criteria across reloads and isolates levels from each other', function () {
     $this->actingAs(User::factory()->create());
     [$smpStudent, , $academicYear] = makeEnrolledStudent(SchoolLevel::SMP);

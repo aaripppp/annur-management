@@ -357,6 +357,25 @@ class StudentExamEligibilityReportService
                 continue;
             }
 
+            if (($evaluation['is_aggregated'] ?? false) === true) {
+                if (($evaluation['status'] ?? '') !== StudentExamEligibilityService::STATUS_FAIL) {
+                    continue;
+                }
+
+                $shortfall = max(0.0, (float) ($evaluation['required_amount'] ?? 0) - (float) ($evaluation['paid'] ?? 0));
+                $rows[] = [
+                    'payment_type' => (string) ($evaluation['payment_type_name'] ?? ''),
+                    'payment_type_key' => $this->paymentTypeKey((string) ($evaluation['payment_type_name'] ?? '')),
+                    'period' => (string) ($evaluation['period_label'] ?? ''),
+                    'period_key' => (string) ($evaluation['period_key'] ?? ''),
+                    'billing_frequency' => $billingFrequency,
+                    'remaining_cents' => (int) round($shortfall * 100),
+                    'note' => null,
+                ];
+
+                continue;
+            }
+
             if (($evaluation['status'] ?? '') === StudentExamEligibilityService::STATUS_MISSING_BILL) {
                 $key = 'missing|'.$evaluation['payment_type_id'].'|'.$evaluation['period_key'];
                 if (isset($seen[$key])) {

@@ -113,6 +113,7 @@ class StudentExamEligibilityService
             ));
         $requirements = $requirements
             ->where('is_active', true)
+            ->reject(fn (StudentExamRequirement $requirement): bool => $this->isIgnoredRequirement($requirement))
             ->reject(
                 fn (StudentExamRequirement $requirement): bool => $requirement->pooledPaymentTypes->count() < 2
                     && $pooledMemberKeys->containsStrict($requirement->school_level->value.'|'.$requirement->billing_frequency->value.'|'.$requirement->payment_type_id)
@@ -362,62 +363,42 @@ class StudentExamEligibilityService
             $period['year'],
             (string) $academicYear->year,
         );
-        $bill = $bills->get($billKey);
+        $matchingBillValue = $bills->get($billKey);
+
+        if ($this->isLastYearArrears($requirement)) {
+            $matchingBills = $matchingBillValue instanceof Collection
+                ? $matchingBillValue
+                : ($matchingBillValue instanceof StudentBill ? collect([$matchingBillValue]) : collect());
+
+            if ($matchingBills->isEmpty()) {
+                return $this->statusResult(
+                    $requirement,
+                    $period,
+                    self::STATUS_NOT_APPLICABLE,
+                    0.0,
+                    0.0,
+                    0.0,
+                    'Tidak ada Tagihan Tahun Lalu untuk siswa ini.',
+                );
+            }
+
+            return $this->aggregatedFinancialResult($requirement, $period, $matchingBills);
+        }
+
+        $bill = $matchingBillValue;
 
         if ($bill instanceof StudentBill) {
             return $this->financialResult($requirement, $period, $bill);
         }
 
-        $mapping = $mappings->get($this->mappingKey($schoolLevel, $requirement->payment_type_id));
-        $setting = $settings->get($this->studentTypeKey($student->id, $requirement->payment_type_id));
-        $rate = $this->applicableRate(
-            $rates,
-            (int) $requirement->payment_type_id,
-            $frequency,
-            (int) $schoolClass->level,
-            $period['date'],
-            $frequency === BillFrequency::Monthly
-                ? $period['date']
-                : CarbonImmutable::parse($academicYear->end_date)->endOfDay(),
-            $setting instanceof StudentPaymentSetting ? $setting : null,
-        );
-        $isMapped = $mapping instanceof PaymentTypeSchoolLevel && $mapping->is_active;
-        $isSettingApplicable = $setting instanceof StudentPaymentSetting
-            && $setting->is_active
-            && $this->isWithinSettingWindow($student, $setting, $frequency, $period['date'], $academicYear);
-
-        if (! $isMapped || $rate === null || ($setting instanceof StudentPaymentSetting && ! $isSettingApplicable)) {
-            return $this->statusResult(
-                $requirement,
-                $period,
-                self::STATUS_NOT_APPLICABLE,
-                0.0,
-                0.0,
-                0.0,
-                'Tidak berlaku untuk siswa pada periode ini.',
-            );
-        }
-
-        if (! $setting instanceof StudentPaymentSetting && ! $mapping->is_required) {
-            return $this->statusResult(
-                $requirement,
-                $period,
-                self::STATUS_NOT_APPLICABLE,
-                0.0,
-                0.0,
-                0.0,
-                'Tidak berlaku untuk siswa pada periode ini.',
-            );
-        }
-
         return $this->statusResult(
             $requirement,
             $period,
-            self::STATUS_MISSING_BILL,
+            self::STATUS_NOT_APPLICABLE,
             0.0,
             0.0,
             0.0,
-            'Tagihan '.$this->paymentTypeName($requirement).' '.$period['label'].' seharusnya berlaku tetapi StudentBill belum tersedia.',
+            'Tidak ada tagihan untuk periode ini.',
         );
     }
 
@@ -539,28 +520,6 @@ class StudentExamEligibilityService
             ];
         }
 
-        $mapping = $mappings->get($this->mappingKey($schoolLevel, $paymentType->id));
-        $setting = $settings->get($this->studentTypeKey($student->id, $paymentType->id));
-        $rate = $this->applicableRate(
-            $rates,
-            $paymentType->id,
-            $frequency,
-            (int) $schoolClass->level,
-            $period['date'],
-            $frequency === BillFrequency::Monthly
-                ? $period['date']
-                : CarbonImmutable::parse($academicYear->end_date)->endOfDay(),
-            $setting instanceof StudentPaymentSetting ? $setting : null,
-        );
-        $isMapped = $mapping instanceof PaymentTypeSchoolLevel && $mapping->is_active;
-        $isSettingApplicable = $setting instanceof StudentPaymentSetting
-            && $setting->is_active
-            && $this->isWithinSettingWindow($student, $setting, $frequency, $period['date'], $academicYear);
-        $isNotApplicable = ! $isMapped
-            || $rate === null
-            || ($setting instanceof StudentPaymentSetting && ! $isSettingApplicable)
-            || (! $setting instanceof StudentPaymentSetting && ! $mapping?->is_required);
-
         return [
             'payment_type_id' => (int) $paymentType->id,
             'payment_type_name' => $paymentType->name,
@@ -568,7 +527,7 @@ class StudentExamEligibilityService
             'target' => 0.0,
             'paid' => 0.0,
             'percentage' => 0.0,
-            'status' => $isNotApplicable ? self::STATUS_NOT_APPLICABLE : self::STATUS_MISSING_BILL,
+            'status' => self::STATUS_NOT_APPLICABLE,
         ];
     }
 
@@ -588,7 +547,72 @@ class StudentExamEligibilityService
             ? $this->paymentTypeName($requirement).' '.$period['label'].' baru '.$this->percentageLabel($percentage).', syarat minimal '.$this->percentageLabel($requiredPercentage).'.'
             : null;
 
-        return $this->statusResult($requirement, $period, $status, $target, $paid, $percentage, $reason, $bill->id);
+        return $this->statusResult(
+            $requirement,
+            $period,
+            $status,
+            $target,
+            $paid,
+            $percentage,
+            $reason,
+            $bill->id,
+            [],
+            null,
+            [[
+                'bill_id' => (int) $bill->id,
+                'period_label' => $bill->period_label,
+                'target' => $target,
+                'paid' => $paid,
+            ]],
+        );
+    }
+
+    /**
+     * @param  Collection<int, StudentBill>  $bills
+     * @param  array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}  $period
+     * @return array<string, mixed>
+     */
+    private function aggregatedFinancialResult(
+        StudentExamRequirement $requirement,
+        array $period,
+        Collection $bills,
+    ): array {
+        $billResults = $bills->map(function (StudentBill $bill): array {
+            $target = max(0.0, round((float) $bill->amount + (float) ($bill->exam_adjustments_total ?? 0), 2));
+            $paid = min($target, max(0.0, round((float) ($bill->exam_paid_total ?? 0), 2)));
+
+            return [
+                'bill_id' => (int) $bill->id,
+                'period_label' => $bill->period_label,
+                'target' => $target,
+                'paid' => $paid,
+            ];
+        })->values();
+        $target = round($billResults->sum('target'), 2);
+        $paid = round($billResults->sum('paid'), 2);
+        $percentage = $target > 0 ? ($paid / $target) * 100 : 100.0;
+        $requiredPercentage = (float) $requirement->required_percentage;
+        $status = $percentage + 0.000001 >= $requiredPercentage
+            ? self::STATUS_PASS
+            : self::STATUS_FAIL;
+        $reason = $status === self::STATUS_FAIL
+            ? $this->paymentTypeName($requirement).' '.$period['label'].' baru '.$this->percentageLabel($percentage).', syarat minimal '.$this->percentageLabel($requiredPercentage).'.'
+            : null;
+
+        return $this->statusResult(
+            $requirement,
+            $period,
+            $status,
+            $target,
+            $paid,
+            $percentage,
+            $reason,
+            null,
+            [],
+            round($target * $requiredPercentage / 100, 2),
+            $billResults->all(),
+            true,
+        );
     }
 
     /**
@@ -606,6 +630,8 @@ class StudentExamEligibilityService
         ?int $billId = null,
         array $memberResults = [],
         ?float $requiredAmount = null,
+        array $billResults = [],
+        bool $isAggregated = false,
     ): array {
         $paymentTypes = $this->requirementPaymentTypes($requirement);
 
@@ -628,6 +654,8 @@ class StudentExamEligibilityService
             'member_payment_type_ids' => $paymentTypes->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
             'member_payment_type_names' => $paymentTypes->pluck('name')->values()->all(),
             'member_results' => $memberResults,
+            'bill_results' => $billResults,
+            'is_aggregated' => $isAggregated,
             'status' => $status,
             'status_label' => $this->statusLabel($status),
             'reason' => $reason,
@@ -676,7 +704,7 @@ class StudentExamEligibilityService
     /**
      * @param  array<int, int>  $studentIds
      * @param  Collection<int, StudentExamRequirement>  $requirements
-     * @return Collection<string, StudentBill>
+     * @return Collection<string, Collection<int, StudentBill>>
      */
     private function loadBills(AcademicYear $academicYear, array $studentIds, Collection $requirements): Collection
     {
@@ -725,7 +753,14 @@ class StudentExamEligibilityService
             ->orderBy('id')
             ->get();
 
-        return $bills->keyBy(function (StudentBill $bill) use ($academicYear): string {
+        $lastYearArrearsTypeIds = $requirements
+            ->flatMap(fn (StudentExamRequirement $requirement): Collection => $this->requirementPaymentTypes($requirement))
+            ->filter(fn (PaymentType $paymentType): bool => $paymentType->system_key === PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS)
+            ->pluck('id')
+            ->unique()
+            ->all();
+
+        return $bills->groupBy(function (StudentBill $bill) use ($academicYear): string {
             return $this->billKey(
                 $bill->student_id,
                 $bill->payment_type_id,
@@ -734,7 +769,36 @@ class StudentExamEligibilityService
                 $bill->period_year,
                 (string) $academicYear->year,
             );
+        })->map(function (Collection $matchingBills) use ($lastYearArrearsTypeIds): StudentBill|Collection {
+            $firstBill = $matchingBills->first();
+
+            return in_array($firstBill->payment_type_id, $lastYearArrearsTypeIds, true)
+                ? $matchingBills
+                : $firstBill;
         });
+    }
+
+    private function isLastYearArrears(StudentExamRequirement $requirement): bool
+    {
+        return $requirement->paymentType?->system_key === PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS;
+    }
+
+    private function isIgnoredRequirement(StudentExamRequirement $requirement): bool
+    {
+        return $requirement->paymentType?->system_key === PaymentType::SYSTEM_KEY_FORM_REGISTRATION
+            || $requirement->paymentType?->audience?->value === 'prospective_student'
+            || ($this->containsLastYearArrears($requirement)
+                && $requirement->billing_frequency !== BillFrequency::OneTime)
+            || ($requirement->paymentType?->system_key === PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS
+                && ! $requirement->paymentType->is_active);
+    }
+
+    private function containsLastYearArrears(StudentExamRequirement $requirement): bool
+    {
+        return $requirement->paymentType?->system_key === PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS
+            || $requirement->pooledPaymentTypes->contains(
+                fn (PaymentType $paymentType): bool => $paymentType->system_key === PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS
+            );
     }
 
     /** @param array<string, Collection<int, PaymentRate>> $rates */
