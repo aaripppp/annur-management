@@ -106,9 +106,26 @@ class StudentExamEligibilityService
             return [];
         }
 
+        /**
+         * @var array<int, array{
+         *     periods: list<array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}>,
+         *     payment_types: Collection<int, PaymentType>,
+         *     is_last_year_arrears: bool
+         * }> $requirementMetadata
+         */
+        $requirementMetadata = [];
+        foreach ($requirements as $requirement) {
+            $paymentTypes = $this->requirementPaymentTypes($requirement);
+            $requirementMetadata[(int) $requirement->id] = [
+                'periods' => $this->requirementPeriods($academicYear, $requirement),
+                'payment_types' => $paymentTypes,
+                'is_last_year_arrears' => $this->isLastYearArrears($requirement),
+            ];
+        }
+
         $pooledMemberKeys = $requirements
             ->filter(fn (StudentExamRequirement $requirement): bool => $requirement->pooledPaymentTypes->count() > 1)
-            ->flatMap(fn (StudentExamRequirement $requirement): Collection => $requirement->pooledPaymentTypes->map(
+            ->flatMap(fn (StudentExamRequirement $requirement): Collection => $requirementMetadata[(int) $requirement->id]['payment_types']->map(
                 fn (PaymentType $paymentType): string => $requirement->school_level->value.'|'.$requirement->billing_frequency->value.'|'.$paymentType->id
             ));
         $requirements = $requirements
@@ -119,7 +136,7 @@ class StudentExamEligibilityService
                     && $pooledMemberKeys->containsStrict($requirement->school_level->value.'|'.$requirement->billing_frequency->value.'|'.$requirement->payment_type_id)
             )->values();
         $paymentTypeIds = $requirements
-            ->flatMap(fn (StudentExamRequirement $requirement): Collection => $this->requirementPaymentTypes($requirement)->pluck('id'))
+            ->flatMap(fn (StudentExamRequirement $requirement): Collection => $requirementMetadata[(int) $requirement->id]['payment_types']->pluck('id'))
             ->map(fn ($id): int => (int) $id)
             ->unique()
             ->values()
@@ -182,7 +199,7 @@ class StudentExamEligibilityService
             $rates[$rateKey] ??= collect();
             $rates[$rateKey]->push($rate);
         }
-        $bills = $this->loadBills($academicYear, $studentIds, $requirements);
+        $bills = $this->loadBills($academicYear, $studentIds, $requirements, $requirementMetadata);
         $requirementsByLevel = $requirements->groupBy(
             fn (StudentExamRequirement $requirement): string => $requirement->school_level->value
         );
@@ -209,6 +226,7 @@ class StudentExamEligibilityService
                 $rates,
                 $bills,
                 $includeDetails,
+                $requirementMetadata,
             );
         }
 
@@ -221,6 +239,7 @@ class StudentExamEligibilityService
      * @param  Collection<string, StudentPaymentSetting>  $settings
      * @param  array<string, Collection<int, PaymentRate>>  $rates
      * @param  Collection<string, StudentBill>  $bills
+     * @param  array<int, array{periods: list<array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}>, payment_types: Collection<int, PaymentType>, is_last_year_arrears: bool}>  $requirementMetadata
      * @return array<string, mixed>
      */
     private function evaluateStudent(
@@ -235,13 +254,19 @@ class StudentExamEligibilityService
         array $rates,
         Collection $bills,
         bool $includeDetails,
+        array $requirementMetadata,
     ): array {
         $evaluations = [];
+        $satisfiedCount = 0;
+        $applicableCount = 0;
+        $unmetReasons = [];
 
         if ($schoolClass !== null && $schoolLevel !== null) {
             foreach ($requirements as $requirement) {
-                foreach ($this->requirementPeriods($academicYear, $requirement) as $period) {
-                    $evaluations[] = $this->evaluateRequirement(
+                $metadata = $requirementMetadata[(int) $requirement->id];
+
+                foreach ($metadata['periods'] as $period) {
+                    $evaluation = $this->evaluateRequirement(
                         $academicYear,
                         $student,
                         $schoolClass,
@@ -252,30 +277,32 @@ class StudentExamEligibilityService
                         $settings,
                         $rates,
                         $bills,
+                        $metadata,
+                        $includeDetails,
                     );
+
+                    if ($includeDetails) {
+                        $evaluations[] = $evaluation;
+                    }
+
+                    if ($evaluation['status'] !== self::STATUS_NOT_APPLICABLE) {
+                        $applicableCount++;
+                    }
+
+                    if ($evaluation['status'] === self::STATUS_PASS) {
+                        $satisfiedCount++;
+                    }
+
+                    if ($includeDetails && in_array($evaluation['status'], [self::STATUS_FAIL, self::STATUS_MISSING_BILL], true)) {
+                        $unmetReasons[] = $evaluation['reason'];
+                    }
                 }
             }
         }
 
-        $applicable = array_values(array_filter(
-            $evaluations,
-            fn (array $evaluation): bool => $evaluation['status'] !== self::STATUS_NOT_APPLICABLE
-        ));
-        $satisfiedCount = count(array_filter(
-            $applicable,
-            fn (array $evaluation): bool => $evaluation['status'] === self::STATUS_PASS
-        ));
-        $applicableCount = count($applicable);
         $hasConfiguration = $schoolClass !== null && $schoolLevel !== null && $requirements->isNotEmpty();
         $isEligible = $hasConfiguration && $satisfiedCount === $applicableCount;
         $progress = $applicableCount > 0 ? round(($satisfiedCount / $applicableCount) * 100, 1) : 100.0;
-        $unmetReasons = array_values(array_filter(array_map(
-            fn (array $evaluation): ?string => in_array($evaluation['status'], [self::STATUS_FAIL, self::STATUS_MISSING_BILL], true)
-                ? $evaluation['reason']
-                : null,
-            $evaluations
-        )));
-
         if (! $hasConfiguration) {
             $progress = 0.0;
             $isEligible = false;
@@ -322,6 +349,7 @@ class StudentExamEligibilityService
      * @param  Collection<string, StudentPaymentSetting>  $settings
      * @param  array<string, Collection<int, PaymentRate>>  $rates
      * @param  Collection<string, StudentBill>  $bills
+     * @param  array{periods: list<array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}>, payment_types: Collection<int, PaymentType>, is_last_year_arrears: bool}  $metadata
      * @return array<string, mixed>
      */
     private function evaluateRequirement(
@@ -335,8 +363,10 @@ class StudentExamEligibilityService
         Collection $settings,
         array $rates,
         Collection $bills,
+        array $metadata,
+        bool $includeDetails,
     ): array {
-        $paymentTypes = $this->requirementPaymentTypes($requirement);
+        $paymentTypes = $metadata['payment_types'];
 
         if ($paymentTypes->count() > 1) {
             return $this->pooledFinancialResult(
@@ -351,6 +381,8 @@ class StudentExamEligibilityService
                 $settings,
                 $rates,
                 $bills,
+                $metadata,
+                $includeDetails,
             );
         }
 
@@ -365,7 +397,7 @@ class StudentExamEligibilityService
         );
         $matchingBillValue = $bills->get($billKey);
 
-        if ($this->isLastYearArrears($requirement)) {
+        if ($metadata['is_last_year_arrears']) {
             $matchingBills = $matchingBillValue instanceof Collection
                 ? $matchingBillValue
                 : ($matchingBillValue instanceof StudentBill ? collect([$matchingBillValue]) : collect());
@@ -379,16 +411,18 @@ class StudentExamEligibilityService
                     0.0,
                     0.0,
                     'Tidak ada Tagihan Tahun Lalu untuk siswa ini.',
+                    $metadata,
+                    $includeDetails,
                 );
             }
 
-            return $this->aggregatedFinancialResult($requirement, $period, $matchingBills);
+            return $this->aggregatedFinancialResult($requirement, $period, $matchingBills, $metadata, $includeDetails);
         }
 
         $bill = $matchingBillValue;
 
         if ($bill instanceof StudentBill) {
-            return $this->financialResult($requirement, $period, $bill);
+            return $this->financialResult($requirement, $period, $bill, $metadata, $includeDetails);
         }
 
         return $this->statusResult(
@@ -399,6 +433,8 @@ class StudentExamEligibilityService
             0.0,
             0.0,
             'Tidak ada tagihan untuk periode ini.',
+            $metadata,
+            $includeDetails,
         );
     }
 
@@ -409,6 +445,7 @@ class StudentExamEligibilityService
      * @param  Collection<string, StudentPaymentSetting>  $settings
      * @param  array<string, Collection<int, PaymentRate>>  $rates
      * @param  Collection<string, StudentBill>  $bills
+     * @param  array{periods: list<array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}>, payment_types: Collection<int, PaymentType>, is_last_year_arrears: bool}  $metadata
      * @return array<string, mixed>
      */
     private function pooledFinancialResult(
@@ -423,6 +460,8 @@ class StudentExamEligibilityService
         Collection $settings,
         array $rates,
         Collection $bills,
+        array $metadata,
+        bool $includeDetails,
     ): array {
         $memberResults = $paymentTypes->map(fn (PaymentType $paymentType): array => $this->evaluatePooledMember(
             $academicYear,
@@ -468,6 +507,8 @@ class StudentExamEligibilityService
             $paid,
             $percentage,
             $reason,
+            $metadata,
+            $includeDetails,
             null,
             $memberResults->all(),
             $requiredCents / 100,
@@ -533,10 +574,16 @@ class StudentExamEligibilityService
 
     /**
      * @param  array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}  $period
+     * @param  array{periods: list<array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}>, payment_types: Collection<int, PaymentType>, is_last_year_arrears: bool}  $metadata
      * @return array<string, mixed>
      */
-    private function financialResult(StudentExamRequirement $requirement, array $period, StudentBill $bill): array
-    {
+    private function financialResult(
+        StudentExamRequirement $requirement,
+        array $period,
+        StudentBill $bill,
+        array $metadata,
+        bool $includeDetails,
+    ): array {
         $target = max(0.0, round((float) $bill->amount + (float) ($bill->exam_adjustments_total ?? 0), 2));
         $allocated = max(0.0, round((float) ($bill->exam_paid_total ?? 0), 2));
         $paid = min($target, $allocated);
@@ -555,6 +602,8 @@ class StudentExamEligibilityService
             $paid,
             $percentage,
             $reason,
+            $metadata,
+            $includeDetails,
             $bill->id,
             [],
             null,
@@ -570,12 +619,15 @@ class StudentExamEligibilityService
     /**
      * @param  Collection<int, StudentBill>  $bills
      * @param  array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}  $period
+     * @param  array{periods: list<array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}>, payment_types: Collection<int, PaymentType>, is_last_year_arrears: bool}  $metadata
      * @return array<string, mixed>
      */
     private function aggregatedFinancialResult(
         StudentExamRequirement $requirement,
         array $period,
         Collection $bills,
+        array $metadata,
+        bool $includeDetails,
     ): array {
         $billResults = $bills->map(function (StudentBill $bill): array {
             $target = max(0.0, round((float) $bill->amount + (float) ($bill->exam_adjustments_total ?? 0), 2));
@@ -607,6 +659,8 @@ class StudentExamEligibilityService
             $paid,
             $percentage,
             $reason,
+            $metadata,
+            $includeDetails,
             null,
             [],
             round($target * $requiredPercentage / 100, 2),
@@ -617,6 +671,7 @@ class StudentExamEligibilityService
 
     /**
      * @param  array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}  $period
+     * @param  array{periods: list<array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}>, payment_types: Collection<int, PaymentType>, is_last_year_arrears: bool}  $metadata
      * @return array<string, mixed>
      */
     private function statusResult(
@@ -627,13 +682,22 @@ class StudentExamEligibilityService
         float $paid,
         float $percentage,
         ?string $reason,
+        array $metadata,
+        bool $includeDetails,
         ?int $billId = null,
         array $memberResults = [],
         ?float $requiredAmount = null,
         array $billResults = [],
         bool $isAggregated = false,
     ): array {
-        $paymentTypes = $this->requirementPaymentTypes($requirement);
+        $paymentTypes = $metadata['payment_types'];
+
+        if (! $includeDetails) {
+            return [
+                'status' => $status,
+                'reason' => $reason,
+            ];
+        }
 
         return [
             'requirement_id' => (int) $requirement->id,
@@ -704,14 +768,19 @@ class StudentExamEligibilityService
     /**
      * @param  array<int, int>  $studentIds
      * @param  Collection<int, StudentExamRequirement>  $requirements
+     * @param  array<int, array{periods: list<array{key: string, label: string, date: CarbonImmutable, month: ?int, year: ?int}>, payment_types: Collection<int, PaymentType>, is_last_year_arrears: bool}>  $requirementMetadata
      * @return Collection<string, Collection<int, StudentBill>>
      */
-    private function loadBills(AcademicYear $academicYear, array $studentIds, Collection $requirements): Collection
-    {
+    private function loadBills(
+        AcademicYear $academicYear,
+        array $studentIds,
+        Collection $requirements,
+        array $requirementMetadata,
+    ): Collection {
         $monthlyPeriods = [];
 
         foreach ($requirements->where('billing_frequency', BillFrequency::Monthly) as $requirement) {
-            foreach ($this->requirementPeriods($academicYear, $requirement) as $period) {
+            foreach ($requirementMetadata[(int) $requirement->id]['periods'] as $period) {
                 $monthlyPeriods[$period['key']] = ['month' => $period['month'], 'year' => $period['year']];
             }
         }
@@ -719,7 +788,7 @@ class StudentExamEligibilityService
         $bills = StudentBill::query()
             ->whereIn('student_id', $studentIds)
             ->whereIn('payment_type_id', $requirements
-                ->flatMap(fn (StudentExamRequirement $requirement): Collection => $this->requirementPaymentTypes($requirement)->pluck('id'))
+                ->flatMap(fn (StudentExamRequirement $requirement): Collection => $requirementMetadata[(int) $requirement->id]['payment_types']->pluck('id'))
                 ->unique()
                 ->all())
             ->where(function (Builder $query) use ($academicYear, $monthlyPeriods): void {
@@ -754,7 +823,7 @@ class StudentExamEligibilityService
             ->get();
 
         $lastYearArrearsTypeIds = $requirements
-            ->flatMap(fn (StudentExamRequirement $requirement): Collection => $this->requirementPaymentTypes($requirement))
+            ->flatMap(fn (StudentExamRequirement $requirement): Collection => $requirementMetadata[(int) $requirement->id]['payment_types'])
             ->filter(fn (PaymentType $paymentType): bool => $paymentType->system_key === PaymentType::SYSTEM_KEY_LAST_YEAR_ARREARS)
             ->pluck('id')
             ->unique()
