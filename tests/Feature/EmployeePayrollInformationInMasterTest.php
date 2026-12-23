@@ -137,8 +137,50 @@ it('allows admin kepegawaian to manage bank details without exposing payroll con
     Livewire::actingAs(payroll05MasterUser(User::ROLE_ADMIN))
         ->test(EmployeeManagement::class)
         ->call('edit', $employee->id)
+        ->set('bankName', '')
+        ->set('bankAccountNumber', '')
+        ->set('bankAccountHolderName', '')
         ->call('saveEmployeeBank')
         ->assertForbidden();
+});
+
+it('clears an existing bank account from the employee bank form regardless of toggle', function (bool $isActive) {
+    $employee = Employee::factory()->create();
+    EmployeeBankAccount::factory()->create([
+        'employee_id' => $employee->id,
+        'bank_name' => 'Bank Lama',
+        'account_number' => '000112233',
+        'account_holder_name' => 'Pemilik Lama',
+        'is_active' => $isActive,
+    ]);
+    $actor = payroll05MasterUser();
+
+    Livewire::actingAs($actor)
+        ->test(EmployeeManagement::class)
+        ->call('edit', $employee->id)
+        ->set('bankName', '')
+        ->set('bankAccountNumber', '')
+        ->set('bankAccountHolderName', '')
+        ->set('bankIsActive', $isActive)
+        ->call('saveEmployeeBank')
+        ->assertHasNoErrors();
+
+    expect(EmployeeBankAccount::query()->where('employee_id', $employee->id)->exists())->toBeFalse();
+})->with([true, false]);
+
+it('keeps empty bank input without an existing account as a no-op', function () {
+    $employee = Employee::factory()->create();
+
+    Livewire::actingAs(payroll05MasterUser())
+        ->test(EmployeeManagement::class)
+        ->call('edit', $employee->id)
+        ->set('bankName', '')
+        ->set('bankAccountNumber', '')
+        ->set('bankAccountHolderName', '')
+        ->call('saveEmployeeBank')
+        ->assertHasNoErrors();
+
+    expect(EmployeeBankAccount::query()->where('employee_id', $employee->id)->exists())->toBeFalse();
 });
 
 it('lets admin kepegawaian create an employee with a bank account but no payroll configuration', function () {

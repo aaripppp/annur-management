@@ -49,6 +49,19 @@ class EmployeeBankAccountService
         }, attempts: 3);
     }
 
+    public function delete(Employee $employee): void
+    {
+        DB::transaction(function () use ($employee): void {
+            $lockedEmployee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
+            $account = EmployeeBankAccount::query()
+                ->where('employee_id', $lockedEmployee->id)
+                ->lockForUpdate()
+                ->first();
+
+            $account?->delete();
+        }, attempts: 3);
+    }
+
     public function deactivate(Employee $employee): ?EmployeeBankAccount
     {
         return DB::transaction(function () use ($employee): ?EmployeeBankAccount {

@@ -56,6 +56,20 @@ it('deactivates an account while preserving the record and its ciphertext', func
         ->and($service->deactivate($account->employee)?->is_active)->toBeFalse();
 });
 
+it('deletes an existing account and treats a missing account as a no-op', function () {
+    $service = app(EmployeeBankAccountService::class);
+    $account = EmployeeBankAccount::factory()->create();
+    $employee = $account->employee;
+
+    $service->delete($employee);
+
+    expect(EmployeeBankAccount::query()->where('employee_id', $employee->id)->exists())->toBeFalse();
+
+    $service->delete($employee);
+
+    expect(EmployeeBankAccount::query()->where('employee_id', $employee->id)->exists())->toBeFalse();
+});
+
 it('validates bank name, string account number and account holder name', function () {
     $service = app(EmployeeBankAccountService::class);
     $employee = Employee::factory()->create();

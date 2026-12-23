@@ -364,7 +364,9 @@ it('checks bank concurrency inside unified save before overwriting data', functi
         ->test(EmployeeManagement::class)
         ->call('edit', $employee->id)
         ->set('name', 'Nama Form Lama')
-        ->set('bankName', 'Bank Form Lama');
+        ->set('bankName', '')
+        ->set('bankAccountNumber', '')
+        ->set('bankAccountHolderName', '');
 
     $bankAccount->timestamps = false;
     $bankAccount->forceFill(['bank_name' => 'Bank Pengguna Lain', 'updated_at' => now()->addMinute()])->save();

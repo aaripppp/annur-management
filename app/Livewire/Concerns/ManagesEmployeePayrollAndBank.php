@@ -307,19 +307,7 @@ trait ManagesEmployeePayrollAndBank
                     return;
                 }
 
-                if (! $this->bankIsActive && $account->is_active) {
-                    $service->deactivate($employee);
-
-                    return;
-                }
-
-                if ($this->bankIsActive && ! $account->is_active) {
-                    $this->saveBankValues($service, $employee, [
-                        'bank_name' => $account->bank_name,
-                        'account_number' => $account->account_number,
-                        'account_holder_name' => $account->account_holder_name,
-                    ]);
-                }
+                $service->delete($employee);
 
                 return;
             }

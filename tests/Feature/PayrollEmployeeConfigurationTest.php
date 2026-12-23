@@ -74,6 +74,30 @@ it('only exposes the payroll configuration component to roles with manage payrol
     Livewire::actingAs($superAdmin)->test(PayrollEmployeeConfiguration::class)->assertOk();
 });
 
+it('clears an existing bank account from the payroll configuration panel', function (bool $isActive) {
+    $employee = Employee::factory()->create();
+    EmployeeBankAccount::factory()->create([
+        'employee_id' => $employee->id,
+        'bank_name' => 'Bank Lama',
+        'account_number' => '000112233',
+        'account_holder_name' => 'Pemilik Lama',
+        'is_active' => $isActive,
+    ]);
+    $actor = payroll05User();
+
+    Livewire::actingAs($actor)
+        ->test(PayrollEmployeeConfiguration::class)
+        ->call('openPanel', $employee->id)
+        ->set('bankName', '')
+        ->set('bankAccountNumber', '')
+        ->set('bankAccountHolderName', '')
+        ->set('bankIsActive', $isActive)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(EmployeeBankAccount::query()->where('employee_id', $employee->id)->exists())->toBeFalse();
+})->with([true, false]);
+
 it('sorts active employees first and newest first within each status group', function () {
     $activeOlder = Employee::factory()->create([
         'name' => 'Aktif Lama',
