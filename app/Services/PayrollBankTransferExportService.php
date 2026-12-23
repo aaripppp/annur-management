@@ -13,8 +13,6 @@ use Illuminate\Validation\ValidationException;
 
 class PayrollBankTransferExportService
 {
-    private const CASH_SKIP_REASON = 'Metode pembayaran Tunai. Payroll dilewati dari export transfer bank.';
-
     private const CORRUPT_SNAPSHOT_REASON = 'Snapshot metode pembayaran/rekening tidak valid.';
 
     public const FILTER_UNPAID = 'unpaid';
@@ -32,7 +30,6 @@ class PayrollBankTransferExportService
      * @return array{
      *   selected_count:int,
      *   export_count:int,
-     *   cash_skipped_count:int,
      *   ineligible_count:int,
      *   total_net_amount:string,
      *   unpaid_count:int,
@@ -53,7 +50,6 @@ class PayrollBankTransferExportService
         $preview = [
             'selected_count' => count($ids),
             'export_count' => 0,
-            'cash_skipped_count' => 0,
             'ineligible_count' => 0,
             'total_net_amount' => '0.00',
             'unpaid_count' => 0,
@@ -79,10 +75,6 @@ class PayrollBankTransferExportService
             $reason = $this->ineligibilityReason($payroll, $paymentFilter);
 
             if ($reason !== null) {
-                if ($reason === self::CASH_SKIP_REASON) {
-                    $preview['cash_skipped_count']++;
-                }
-
                 $this->addReason($reasonCounts, $reason);
 
                 continue;
@@ -123,14 +115,14 @@ class PayrollBankTransferExportService
         $this->validatePaymentFilter($paymentFilter);
         $this->validateVersions($versions);
         $payrolls = $this->payrolls($ids);
-        $rows = [];
+        $transferRows = [];
+        $cashRows = [];
         $total = '0.00';
         $unpaidCount = 0;
         $unpaidTotal = '0.00';
         $paidCount = 0;
         $paidTotal = '0.00';
         $periodPayroll = null;
-        $cashSkippedCount = 0;
 
         foreach ($ids as $payrollId) {
             $payroll = $payrolls->get($payrollId);
@@ -152,10 +144,6 @@ class PayrollBankTransferExportService
             $reason = $this->ineligibilityReason($payroll, $paymentFilter);
 
             if ($reason !== null) {
-                if ($reason === self::CASH_SKIP_REASON) {
-                    $cashSkippedCount++;
-                }
-
                 continue;
             }
 
@@ -168,16 +156,24 @@ class PayrollBankTransferExportService
             }
 
             $amount = $this->money($payroll->net_amount);
-            $rows[] = [
+            $isCash = $this->paymentSnapshotType($payroll) === 'cash';
+            $row = [
                 'employee_number' => (string) $payroll->employee_number,
                 'employee_name' => (string) $payroll->employee_name,
                 'primary_unit_name' => (string) $payroll->primary_unit_name,
-                'bank_name' => (string) $payroll->bank_name,
-                'bank_account_number' => (string) $payroll->bank_account_number,
-                'bank_account_holder_name' => (string) $payroll->bank_account_holder_name,
+                'bank_name' => $isCash ? 'TUNAI' : (string) $payroll->bank_name,
+                'bank_account_number' => $isCash ? '' : (string) $payroll->bank_account_number,
+                'bank_account_holder_name' => $isCash ? '' : (string) $payroll->bank_account_holder_name,
                 'net_amount' => $amount,
                 'payment_status' => $payroll->payment_status === PayrollPaymentStatus::Paid ? 'Sudah Dibayar' : 'Belum Dibayar',
             ];
+
+            if ($isCash) {
+                $cashRows[] = $row;
+            } else {
+                $transferRows[] = $row;
+            }
+
             $total = bcadd($total, $amount, 2);
 
             if ($payroll->payment_status === PayrollPaymentStatus::Paid) {
@@ -189,11 +185,11 @@ class PayrollBankTransferExportService
             }
         }
 
+        $rows = array_merge($transferRows, $cashRows);
+
         if ($rows === [] || ! $periodPayroll instanceof Payroll) {
             throw ValidationException::withMessages([
-                'exportTransfer' => $cashSkippedCount > 0
-                    ? "Tidak ada payroll Transfer Bank untuk diexport. {$cashSkippedCount} payroll Tunai dilewati."
-                    : 'Tidak ada payroll eligible untuk diexport.',
+                'exportTransfer' => 'Tidak ada payroll eligible untuk diexport.',
             ]);
         }
 
@@ -263,11 +259,7 @@ class PayrollBankTransferExportService
 
         $snapshotType = $this->paymentSnapshotType($payroll);
 
-        if ($snapshotType === 'cash') {
-            return self::CASH_SKIP_REASON;
-        }
-
-        if ($snapshotType !== 'transfer') {
+        if ($snapshotType !== 'cash' && $snapshotType !== 'transfer') {
             return self::CORRUPT_SNAPSHOT_REASON;
         }
 

@@ -153,20 +153,116 @@ it('applies export eligibility and payment filters without exposing bank details
     $allPreview = $service->preview($actor, $ids, PayrollBankTransferExportService::FILTER_ALL);
 
     expect($unpaidPreview['selected_count'])->toBe(6)
-        ->and($unpaidPreview['export_count'])->toBe(1)
-        ->and($unpaidPreview['total_net_amount'])->toBe('100000.00')
+        ->and($unpaidPreview['export_count'])->toBe(2)
+        ->and($unpaidPreview['total_net_amount'])->toBe('200000.00')
         ->and($paidPreview['export_count'])->toBe(1)
         ->and($paidPreview['includes_paid'])->toBeTrue()
-        ->and($allPreview['export_count'])->toBe(2)
-        ->and($allPreview['unpaid_count'])->toBe(1)
+        ->and($allPreview['export_count'])->toBe(3)
+        ->and($allPreview['unpaid_count'])->toBe(2)
         ->and($allPreview['paid_count'])->toBe(1)
-        ->and($allPreview['ineligible_count'])->toBe(4)
-        ->and($allPreview['cash_skipped_count'])->toBe(1)
+        ->and($allPreview['ineligible_count'])->toBe(3)
+        ->and($allPreview)->not->toHaveKey('cash_skipped_count')
         ->and(json_encode($allPreview))->not->toContain('001234567890123456')
         ->and(json_encode($allPreview))->not->toContain((string) $unpaid->bank_account_holder_name);
 });
 
-it('exports only transfer payrolls from a mixed selection and clearly rejects an all-cash export', function () {
+it('keeps cash payrolls at the bottom globally while preserving each group order', function () {
+    $actor = bankTransferUser();
+    $unit = bankTransferUnit();
+    $cashOne = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-CASH-1'), $unit, [
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
+        'net_amount' => '110000.00',
+    ]);
+    $transferOne = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-TRANSFER-1'), $unit, ['net_amount' => '120000.00']);
+    $cashTwo = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-CASH-2'), $unit, [
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
+        'net_amount' => '130000.00',
+    ]);
+    $transferTwo = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-TRANSFER-2'), $unit, ['net_amount' => '140000.00']);
+    $ids = [$cashOne->id, $transferOne->id, $cashTwo->id, $transferTwo->id];
+    $service = app(PayrollBankTransferExportService::class);
+    $preview = $service->preview($actor, $ids, PayrollBankTransferExportService::FILTER_UNPAID);
+    $export = $service->create($actor, $ids, PayrollBankTransferExportService::FILTER_UNPAID, $preview['versions']);
+
+    try {
+        $rows = readBankTransferWorkbook($export['path'])['rows'];
+        $dataRows = array_slice($rows, PayrollBankTransferSpreadsheet::DATA_START_ROW - 1, 4);
+
+        expect($export['row_count'])->toBe(4)
+            ->and($export['total_net_amount'])->toBe('500000.00')
+            ->and(array_column($dataRows, 0))->toBe([1, 2, 3, 4])
+            ->and(array_column($dataRows, 1))->toBe(['NIP-TRANSFER-1', 'NIP-TRANSFER-2', 'NIP-CASH-1', 'NIP-CASH-2'])
+            ->and(array_column($dataRows, 4))->toBe(['BSI', 'BSI', 'TUNAI', 'TUNAI'])
+            ->and(array_column($dataRows, 5))->toBe(['001234567890123456', '001234567890123456', '', ''])
+            ->and(array_column($dataRows, 6))->toBe([$transferOne->employee_name, $transferTwo->employee_name, '', '']);
+    } finally {
+        @unlink($export['path']);
+    }
+});
+
+it('includes cash payrolls in unpaid, paid, and all filters with combined summaries', function () {
+    $actor = bankTransferUser();
+    $unit = bankTransferUnit();
+    $cashUnpaid = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-CASH-UNPAID'), $unit, [
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
+        'net_amount' => '200000.00',
+    ]);
+    $transferUnpaid = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-TRANSFER-UNPAID'), $unit, ['net_amount' => '100000.00']);
+    $cashPaid = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-CASH-PAID'), $unit, [
+        'bank_name' => null,
+        'bank_account_number' => null,
+        'bank_account_holder_name' => null,
+        'bank_snapshot_at' => null,
+        'net_amount' => '300000.00',
+        'payment_status' => PayrollPaymentStatus::Paid,
+        'paid_at' => now(),
+        'paid_by' => $actor->id,
+    ]);
+    $ids = [$cashUnpaid->id, $transferUnpaid->id, $cashPaid->id];
+    $service = app(PayrollBankTransferExportService::class);
+
+    $unpaidPreview = $service->preview($actor, $ids, PayrollBankTransferExportService::FILTER_UNPAID);
+    $paidPreview = $service->preview($actor, $ids, PayrollBankTransferExportService::FILTER_PAID);
+    $allPreview = $service->preview($actor, $ids, PayrollBankTransferExportService::FILTER_ALL);
+
+    expect($unpaidPreview['export_count'])->toBe(2)
+        ->and($unpaidPreview['total_net_amount'])->toBe('300000.00')
+        ->and($paidPreview['export_count'])->toBe(1)
+        ->and($paidPreview['total_net_amount'])->toBe('300000.00')
+        ->and($allPreview['export_count'])->toBe(3)
+        ->and($allPreview['total_net_amount'])->toBe('600000.00')
+        ->and($allPreview['unpaid_count'])->toBe(2)
+        ->and($allPreview['unpaid_total'])->toBe('300000.00')
+        ->and($allPreview['paid_count'])->toBe(1)
+        ->and($allPreview['paid_total'])->toBe('300000.00')
+        ->and($allPreview['includes_paid'])->toBeTrue();
+
+    $export = $service->create($actor, $ids, PayrollBankTransferExportService::FILTER_ALL, $allPreview['versions']);
+
+    try {
+        $rows = readBankTransferWorkbook($export['path'])['rows'];
+        $dataRows = array_slice($rows, PayrollBankTransferSpreadsheet::DATA_START_ROW - 1, 3);
+        $flat = collect($rows)->flatten()->all();
+
+        expect($export['row_count'])->toBe(3)
+            ->and(array_column($dataRows, 1))->toBe(['NIP-TRANSFER-UNPAID', 'NIP-CASH-UNPAID', 'NIP-CASH-PAID'])
+            ->and(array_column($dataRows, 4))->toBe(['BSI', 'TUNAI', 'TUNAI'])
+            ->and($flat)->toContain('Jumlah pegawai', 3, 'Total nominal', 'Jumlah belum dibayar', 'Jumlah sudah dibayar');
+    } finally {
+        @unlink($export['path']);
+    }
+});
+
+it('exports transfer first then cash payrolls in one sheet and allows an all-cash export', function () {
     $actor = bankTransferUser();
     $unit = bankTransferUnit();
     $transfer = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-TRANSFER'), $unit);
@@ -175,28 +271,55 @@ it('exports only transfer payrolls from a mixed selection and clearly rejects an
         'bank_account_number' => null,
         'bank_account_holder_name' => null,
         'bank_snapshot_at' => null,
+        'net_amount' => '150000.50',
+        'total_earnings' => '150000.50',
     ]);
     $service = app(PayrollBankTransferExportService::class);
     $preview = $service->preview($actor, [$transfer->id, $cash->id], PayrollBankTransferExportService::FILTER_UNPAID);
     $export = $service->create($actor, [$transfer->id, $cash->id], PayrollBankTransferExportService::FILTER_UNPAID, $preview['versions']);
 
     try {
-        $flat = collect(readBankTransferWorkbook($export['path'])['rows'])->flatten()->all();
+        $rows = readBankTransferWorkbook($export['path'])['rows'];
+        $firstDataRow = $rows[PayrollBankTransferSpreadsheet::DATA_START_ROW - 1];
+        $secondDataRow = $rows[PayrollBankTransferSpreadsheet::DATA_START_ROW];
 
-        expect($preview['export_count'])->toBe(1)
-            ->and($preview['cash_skipped_count'])->toBe(1)
-            ->and($preview['ineligible_count'])->toBe(1)
-            ->and($export['row_count'])->toBe(1)
-            ->and($flat)->toContain('NIP-TRANSFER')
-            ->and($flat)->not->toContain('NIP-CASH');
+        expect($preview['export_count'])->toBe(2)
+            ->and($preview['ineligible_count'])->toBe(0)
+            ->and($preview['total_net_amount'])->toBe('250000.50')
+            ->and($preview)->not->toHaveKey('cash_skipped_count')
+            ->and($export['row_count'])->toBe(2)
+            ->and($export['total_net_amount'])->toBe('250000.50')
+            ->and($firstDataRow[0])->toBe(1)
+            ->and($firstDataRow[1])->toBe('NIP-TRANSFER')
+            ->and($firstDataRow[4])->toBe('BSI')
+            ->and($firstDataRow[5])->toBe('001234567890123456')
+            ->and($secondDataRow[0])->toBe(2)
+            ->and($secondDataRow[1])->toBe('NIP-CASH')
+            ->and($secondDataRow[4])->toBe('TUNAI')
+            ->and($secondDataRow[5])->toBe('')
+            ->and($secondDataRow[6])->toBe('')
+            ->and($secondDataRow[7])->toBe(150000.5)
+            ->and($secondDataRow[8])->toBe('Belum Dibayar');
     } finally {
         @unlink($export['path']);
     }
 
     $cashPreview = $service->preview($actor, [$cash->id], PayrollBankTransferExportService::FILTER_UNPAID);
+    $cashExport = $service->create($actor, [$cash->id], PayrollBankTransferExportService::FILTER_UNPAID, $cashPreview['versions']);
 
-    expect(fn () => $service->create($actor, [$cash->id], PayrollBankTransferExportService::FILTER_UNPAID, $cashPreview['versions']))
-        ->toThrow(ValidationException::class, 'Tidak ada payroll Transfer Bank untuk diexport. 1 payroll Tunai dilewati.');
+    try {
+        $cashRows = readBankTransferWorkbook($cashExport['path'])['rows'];
+        $cashDataRow = $cashRows[PayrollBankTransferSpreadsheet::DATA_START_ROW - 1];
+
+        expect($cashPreview['export_count'])->toBe(1)
+            ->and($cashPreview['ineligible_count'])->toBe(0)
+            ->and($cashExport['row_count'])->toBe(1)
+            ->and($cashExport['total_net_amount'])->toBe('150000.50')
+            ->and($cashDataRow[0])->toBe(1)
+            ->and($cashDataRow[4])->toBe('TUNAI');
+    } finally {
+        @unlink($cashExport['path']);
+    }
 });
 
 it('never treats a partial bank snapshot as valid cash', function () {
@@ -213,7 +336,7 @@ it('never treats a partial bank snapshot as valid cash', function () {
         ->preview($actor, [$partial->id], PayrollBankTransferExportService::FILTER_UNPAID);
 
     expect($preview['export_count'])->toBe(0)
-        ->and($preview['cash_skipped_count'])->toBe(0)
+        ->and($preview['ineligible_count'])->toBe(1)
         ->and($preview['ineligible_reasons'][0]['reason'])->toBe('Snapshot metode pembayaran/rekening tidak valid.');
 });
 
@@ -405,7 +528,7 @@ it('shows an empty export preview when selected payrolls are not eligible', func
         ->assertSeeHtml('data-testid="download-bank-transfer-export" disabled');
 });
 
-it('shows a clear disabled export state when the entire selection is cash', function () {
+it('keeps the export available when the entire selection is cash', function () {
     $actor = bankTransferUser();
     $unit = bankTransferUnit();
     $cash = bankTransferPayroll($actor, bankTransferEmployee($unit, 'NIP-UI-CASH'), $unit, [
@@ -421,10 +544,13 @@ it('shows a clear disabled export state when the entire selection is cash', func
         ->set('year', 2026)
         ->call('setPayrollSelection', $cash->id, true)
         ->call('openBankTransferExport')
-        ->assertSet('bankTransferExportPreview.export_count', 0)
-        ->assertSet('bankTransferExportPreview.cash_skipped_count', 1)
-        ->assertSee('Metode pembayaran Tunai. Payroll dilewati dari export transfer bank.')
-        ->assertSeeHtml('data-testid="download-bank-transfer-export" disabled');
+        ->assertSet('bankTransferExportPreview.export_count', 1)
+        ->assertSet('bankTransferExportPreview.ineligible_count', 0)
+        ->assertDontSee('Payroll Tunai dilewati')
+        ->assertDontSee('Metode pembayaran Tunai. Payroll dilewati dari export transfer bank.')
+        ->assertSeeHtml('data-testid="download-bank-transfer-export"')
+        ->call('downloadBankTransferExport')
+        ->assertFileDownloaded('Transfer_Gaji_Desember_2026_Belum_Dibayar.xlsx');
 });
 
 it('rejects forged export actions from unauthorized Livewire actors', function () {

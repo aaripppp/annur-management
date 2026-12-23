@@ -620,7 +620,7 @@
             <div class="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-surface-container-lowest shadow-2xl">
                 <div class="border-b border-outline-variant px-5 py-5 sm:px-6">
                     <h2 id="bank-transfer-export-title" class="text-headline-sm font-headline-sm text-on-surface">Export Transfer Bank</h2>
-                    <p class="mt-2 text-body-md text-on-surface-variant">Unduh daftar acuan transfer dari payroll terpilih.</p>
+                    <p class="mt-2 text-body-md text-on-surface-variant">Unduh daftar acuan pembayaran Transfer Bank dan Tunai dari payroll terpilih.</p>
                 </div>
                 <form wire:submit="downloadBankTransferExport" class="space-y-4 p-5 sm:p-6">
                     <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -637,7 +637,6 @@
                         </div>
                         <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Pegawai terpilih</dt><dd data-testid="bank-transfer-preview-selected" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($bankTransferExportPreview['selected_count'] ?? 0), 0, ',', '.') }}</dd></div>
                         <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Akan diexport / Tidak eligible</dt><dd class="mt-1 font-numeric-data text-title-lg text-on-surface"><span data-testid="bank-transfer-preview-export-count">{{ number_format((int) ($bankTransferExportPreview['export_count'] ?? 0), 0, ',', '.') }}</span> / <span data-testid="bank-transfer-preview-ineligible-count">{{ number_format((int) ($bankTransferExportPreview['ineligible_count'] ?? 0), 0, ',', '.') }}</span></dd></div>
-                        <div class="rounded-lg bg-surface-container-high p-3 sm:col-span-2"><dt class="text-label-sm text-on-surface-variant">Payroll Tunai dilewati</dt><dd data-testid="bank-transfer-preview-cash-skipped" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($bankTransferExportPreview['cash_skipped_count'] ?? 0), 0, ',', '.') }}</dd></div>
                         <div class="rounded-lg bg-surface-container-low p-3 sm:col-span-2"><dt class="text-label-sm text-on-surface-variant">Total nominal export</dt><dd data-testid="bank-transfer-preview-net" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ $this->formatMoney($bankTransferExportPreview['total_net_amount'] ?? '0.00') }}</dd></div>
                     </dl>
 
