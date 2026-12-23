@@ -2,6 +2,7 @@
 
 use App\Enums\BillFrequency;
 use App\Enums\SchoolLevel;
+use App\Enums\StudentStatus;
 use App\Http\Controllers\StudentExamEligibilityExportController;
 use App\Http\Middleware\AddPrivateResponseHeaders;
 use App\Livewire\StudentExamEligibility;
@@ -239,6 +240,50 @@ it('blocks TU unit from exporting through the boundary', function () {
     $this->actingAs(exportEligibilityAdmin(User::ROLE_TU_UNIT, ['school_level' => SchoolLevel::SMP]))
         ->get(route('siswa.exam-eligibility.export'))
         ->assertRedirect(route('tu.pending'));
+});
+
+it('uses the same active-year student population as the eligibility page', function () {
+    $admin = exportEligibilityAdmin();
+    [$activeStudent, $class, $activeYear] = exportEligibilityClassStudent('SMP 8 Export Status', 8, 'Siswa Aktif Export');
+    $transferredStudent = Student::factory()->create([
+        'class_id' => $class->id,
+        'status' => StudentStatus::Transferred->value,
+        'nama_lengkap' => 'Siswa Pindah Export',
+    ]);
+    $graduatedStudent = Student::factory()->create([
+        'class_id' => $class->id,
+        'status' => StudentStatus::Graduated->value,
+        'nama_lengkap' => 'Siswa Lulus Export',
+    ]);
+
+    foreach ([$transferredStudent, $graduatedStudent] as $student) {
+        StudentAcademicEnrollment::query()->create([
+            'student_id' => $student->id,
+            'academic_year_id' => $activeYear->id,
+            'school_class_id' => $class->id,
+            'status' => 'active',
+        ]);
+    }
+
+    $config = StudentEligibilityConfig::query()->firstOrCreate(['school_level' => SchoolLevel::SMP]);
+    $type = exportEligibilityType($activeStudent, 'Status Export SPP', SchoolLevel::SMP, 8);
+    exportEligibilityRequirement($config, $type, SchoolLevel::SMP, BillFrequency::Yearly, 100);
+    makeYearlyBill($activeStudent, $type, 100_000);
+
+    $report = app(StudentExamEligibilityReportService::class)->generate(
+        $admin,
+        '',
+        SchoolLevel::SMP->value,
+        null,
+        '',
+        '',
+        $activeYear->id,
+    );
+
+    expect(collect($report['rows'])->pluck('name')->all())
+        ->toBe([$activeStudent->nama_lengkap])
+        ->not->toContain($transferredStudent->nama_lengkap)
+        ->not->toContain($graduatedStudent->nama_lengkap);
 });
 
 it('scopes a TU unit report to its own jenjang at the service boundary', function () {

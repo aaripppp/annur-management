@@ -64,6 +64,33 @@ it('blocks promotion when no rule exists for the source class', function () {
         ->and($graduation['reason'])->toBe(ClassPromotionMapping::REASON_MISSING_RULE);
 });
 
+it('excludes transferred students from promotion preview even with active enrollment', function () {
+    $source = SchoolClass::create(['name' => '7 Transfer', 'level' => 7]);
+    $target = SchoolClass::create(['name' => '8 Transfer', 'level' => 8]);
+    ClassPromotionRule::create([
+        'source_class_id' => $source->id,
+        'action' => 'promote',
+        'target_class_id' => $target->id,
+        'is_active' => true,
+    ]);
+
+    $active = Student::factory()->create(['class_id' => $source->id, 'status' => StudentStatus::Active]);
+    $transferred = Student::factory()->create(['class_id' => $source->id, 'status' => StudentStatus::Transferred]);
+
+    foreach ([$active, $transferred] as $student) {
+        StudentAcademicEnrollment::create([
+            'student_id' => $student->id,
+            'academic_year_id' => $this->activeYear->id,
+            'school_class_id' => $source->id,
+            'status' => 'active',
+        ]);
+    }
+
+    $preview = app(ClassPromotionService::class)->getPreviewData($this->activeYear, $this->newYear);
+
+    expect($preview['students']->pluck('id')->all())->toBe([$active->id]);
+});
+
 it('manual promote rule overrides the system target', function () {
     $source = SchoolClass::create(['name' => '11A', 'level' => 11]);
     SchoolClass::create(['name' => '12A-IPA', 'level' => 12]);

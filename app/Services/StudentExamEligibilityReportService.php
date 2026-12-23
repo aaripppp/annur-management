@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\BillFrequency;
 use App\Enums\SchoolLevel;
+use App\Enums\StudentStatus;
 use App\Models\AcademicYear;
 use App\Models\SchoolClass;
 use App\Models\Student;
@@ -181,6 +182,8 @@ class StudentExamEligibilityReportService
             ->whereHas('enrollments', fn ($enrollmentQuery) => $enrollmentQuery
                 ->where('academic_year_id', $academicYear->id)
                 ->where('status', 'active'))
+            ->when($academicYear->is_active, fn ($studentQuery) => $studentQuery
+                ->where('students.status', StudentStatus::Active->value))
             ->with([
                 'categories',
                 'enrollments' => fn ($enrollmentQuery) => $enrollmentQuery

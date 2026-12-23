@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\BillFrequency;
 use App\Enums\PaymentTypeAudience;
 use App\Enums\SchoolLevel;
+use App\Enums\StudentStatus;
 use App\Models\AcademicYear;
 use App\Models\Payment;
 use App\Models\PaymentRate;
@@ -98,6 +99,9 @@ class StudentClassPaymentRecapService
             ->where('academic_year_id', $academicYear->id)
             ->where('school_class_id', $schoolClass->id)
             ->where('status', 'active')
+            ->when($academicYear->is_active, fn (Builder $enrollments) => $enrollments
+                ->whereHas('student', fn (Builder $student) => $student
+                    ->where('status', StudentStatus::Active->value)))
             ->with(['student.enrollments.academicYear', 'student.categories'])
             ->get()
             ->filter(fn (StudentAcademicEnrollment $enrollment): bool => $enrollment->student instanceof Student)

@@ -335,6 +335,51 @@ it('exports one historical class with canonical totals and Jemputan data', funct
         ->and($jemputanStudent[$jemputanTargetIndex])->toBeInt();
 });
 
+it('filters transferred and graduated students only for the active-year class recap', function () {
+    AcademicYear::query()->update(['is_active' => false]);
+    $activeYear = AcademicYear::query()->updateOrCreate(['year' => '2026/2027'], [
+        'year' => '2026/2027',
+        'is_active' => true,
+        'start_date' => '2026-07-01',
+        'end_date' => '2027-06-30',
+    ]);
+    $historicalYear = AcademicYear::query()->updateOrCreate(['year' => '2025/2026'], [
+        'year' => '2025/2026',
+        'is_active' => false,
+        'start_date' => '2025-07-01',
+        'end_date' => '2026-06-30',
+    ]);
+    $class = SchoolClass::query()->create(['name' => 'VII Filter', 'level' => 7]);
+    $type = configureRecapExportType('Filter SPP', BillFrequency::Monthly, [7]);
+    $students = collect([
+        'aktif' => 'aktif',
+        'pindah' => 'pindah',
+        'lulus' => 'lulus',
+    ])->map(function (string $name, string $status) use ($activeYear, $historicalYear, $class): Student {
+        $student = Student::factory()->create([
+            'class_id' => $class->id,
+            'status' => $status,
+            'nama_lengkap' => 'Rekap '.$name,
+        ]);
+
+        foreach ([$activeYear, $historicalYear] as $year) {
+            enrollRecapExportStudent($student, $year, $class);
+        }
+
+        return $student;
+    });
+
+    $activeReport = app(StudentClassPaymentRecapService::class)
+        ->generate($activeYear->id, SchoolLevel::SMP, $class->id);
+    $historicalReport = app(StudentClassPaymentRecapService::class)
+        ->generate($historicalYear->id, SchoolLevel::SMP, $class->id);
+
+    expect(collect($activeReport['rows'])->pluck('student_name')->all())
+        ->toBe(['REKAP AKTIF'])
+        ->and(collect($historicalReport['rows'])->pluck('student_name')->sort()->values()->all())
+        ->toBe($students->pluck('nama_lengkap')->map(fn (string $name): string => strtoupper($name))->sort()->values()->all());
+});
+
 it('exports every category state with semantic styles while preserving body formatting', function () {
     $academicYear = studentClassPaymentRecapExportYear();
     $schoolClass = SchoolClass::query()->create(['name' => 'VII Kategori', 'level' => 7]);

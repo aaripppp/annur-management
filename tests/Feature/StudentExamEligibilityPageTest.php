@@ -2,6 +2,7 @@
 
 use App\Enums\BillFrequency;
 use App\Enums\SchoolLevel;
+use App\Enums\StudentStatus;
 use App\Livewire\StudentExamEligibility;
 use App\Livewire\StudentExamEligibilityDetail;
 use App\Models\AcademicYear;
@@ -148,6 +149,60 @@ it('includes KB students and class options in the TK eligibility filter', functi
 
     expect($studentIds)->toContain($kbStudent->id)->not->toContain($sdStudent->id)
         ->and($classIds)->toContain($kb->id)->not->toContain($sdClass->id);
+});
+
+it('limits the active-year eligibility population to active students while preserving historical rows', function () {
+    AcademicYear::query()->update(['is_active' => false]);
+    $activeYear = AcademicYear::query()->updateOrCreate(['year' => '2026/2027'], [
+        'year' => '2026/2027',
+        'is_active' => true,
+        'start_date' => '2026-07-01',
+        'end_date' => '2027-06-30',
+    ]);
+    $historicalYear = AcademicYear::query()->updateOrCreate(['year' => '2025/2026'], [
+        'year' => '2025/2026',
+        'is_active' => false,
+        'start_date' => '2025-07-01',
+        'end_date' => '2026-06-30',
+    ]);
+    $class = SchoolClass::factory()->create(['level' => 7]);
+    $students = collect([
+        StudentStatus::Active->value,
+        StudentStatus::Transferred->value,
+        StudentStatus::Graduated->value,
+    ])->map(function (string $status) use ($activeYear, $class, $historicalYear): Student {
+        $student = Student::factory()->create([
+            'class_id' => $class->id,
+            'status' => $status,
+            'nama_lengkap' => 'Filter '.$status,
+        ]);
+
+        foreach ([$activeYear, $historicalYear] as $year) {
+            StudentAcademicEnrollment::query()->create([
+                'student_id' => $student->id,
+                'academic_year_id' => $year->id,
+                'school_class_id' => $class->id,
+                'status' => 'active',
+            ]);
+        }
+
+        return $student;
+    });
+
+    $activeRows = collect(Livewire::test(StudentExamEligibility::class)
+        ->set('filterLevel', SchoolLevel::SMP->value)
+        ->viewData('students')
+        ->items());
+
+    $historicalRows = collect(Livewire::test(StudentExamEligibility::class)
+        ->set('yearlyAcademicYearId', (string) $historicalYear->id)
+        ->set('filterLevel', SchoolLevel::SMP->value)
+        ->viewData('students')
+        ->items());
+
+    expect($activeRows->pluck('id')->all())->toBe([$students[0]->id])
+        ->and($historicalRows->pluck('id')->sort()->values()->all())
+        ->toBe($students->pluck('id')->sort()->values()->all());
 });
 
 it('relies on the shared layout gutter instead of a page-level cap', function () {
