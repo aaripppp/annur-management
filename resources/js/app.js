@@ -556,6 +556,7 @@ window.employeeAttendanceCapture = (maxSelfieSizeBytes = 1572864) => ({
     open: false,
     action: null,
     stream: null,
+    cameraRequestId: 0,
     photoBlob: null,
     photoUrl: '',
     cameraLoading: false,
@@ -590,6 +591,7 @@ window.employeeAttendanceCapture = (maxSelfieSizeBytes = 1572864) => ({
     },
     async startCamera() {
         this.stopCamera();
+        const cameraRequestId = this.cameraRequestId;
         this.cameraLoading = true;
         this.message = '';
 
@@ -600,8 +602,10 @@ window.employeeAttendanceCapture = (maxSelfieSizeBytes = 1572864) => ({
             return;
         }
 
+        let stream = null;
+
         try {
-            this.stream = await navigator.mediaDevices.getUserMedia({
+            stream = await navigator.mediaDevices.getUserMedia({
                 video: {
                     facingMode: { ideal: 'user' },
                     width: { ideal: 960 },
@@ -609,15 +613,57 @@ window.employeeAttendanceCapture = (maxSelfieSizeBytes = 1572864) => ({
                 },
                 audio: false,
             });
-            this.$refs.video.srcObject = this.stream;
+
+            if (cameraRequestId !== this.cameraRequestId || !this.open) {
+                stream.getTracks().forEach((track) => track.stop());
+
+                return;
+            }
+
+            this.stream = stream;
+
+            const videoTrack = stream.getVideoTracks?.()[0];
+            const userAgent = navigator.userAgent || '';
+            const platform = navigator.userAgentData?.platform || navigator.platform || '';
+            const isAndroid = /Android/i.test(userAgent) || /^Android$/i.test(platform);
+
+            if (isAndroid && videoTrack?.getCapabilities && videoTrack?.applyConstraints) {
+                try {
+                    const capabilities = videoTrack.getCapabilities();
+                    const resizeModes = Array.from(capabilities.resizeMode || []);
+
+                    if (resizeModes.includes('none')) {
+                        await videoTrack.applyConstraints({
+                            facingMode: { ideal: 'user' },
+                            resizeMode: { exact: 'none' },
+                        });
+                    }
+                } catch (constraintError) {
+                    // Keep the original stream when Android does not accept the adaptive constraint.
+                }
+            }
+
+            if (cameraRequestId !== this.cameraRequestId || !this.open || this.stream !== stream) {
+                stream.getTracks().forEach((track) => track.stop());
+
+                return;
+            }
+
+            this.$refs.video.srcObject = stream;
             await this.$refs.video.play();
         } catch (error) {
-            this.stopCamera();
-            this.message = error?.name === 'NotAllowedError'
-                ? 'Izin kamera ditolak. Izinkan kamera pada pengaturan browser lalu coba lagi.'
-                : 'Kamera depan tidak dapat dibuka. Pastikan kamera tidak sedang digunakan aplikasi lain.';
+            if (cameraRequestId === this.cameraRequestId) {
+                this.stopCamera();
+                this.message = error?.name === 'NotAllowedError'
+                    ? 'Izin kamera ditolak. Izinkan kamera pada pengaturan browser lalu coba lagi.'
+                    : 'Kamera depan tidak dapat dibuka. Pastikan kamera tidak sedang digunakan aplikasi lain.';
+            } else {
+                stream?.getTracks().forEach((track) => track.stop());
+            }
         } finally {
-            this.cameraLoading = false;
+            if (cameraRequestId === this.cameraRequestId) {
+                this.cameraLoading = false;
+            }
         }
     },
     async capturePhoto() {
@@ -812,6 +858,7 @@ window.employeeAttendanceCapture = (maxSelfieSizeBytes = 1572864) => ({
         return 'Koneksi terputus atau status permintaan belum diketahui. Status absensi telah dimuat ulang; periksa sebelum mencoba lagi.';
     },
     stopCamera() {
+        this.cameraRequestId++;
         this.stream?.getTracks().forEach((track) => track.stop());
         this.stream = null;
 
