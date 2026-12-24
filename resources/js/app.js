@@ -763,6 +763,7 @@ window.employeeAttendanceCapture = (maxSelfieSizeBytes = 1572864) => ({
             );
 
             if (result?.success === true) {
+                this.busy = false;
                 this.closeCapture();
 
                 return;
