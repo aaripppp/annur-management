@@ -265,7 +265,7 @@
                                                                 x-on:error="imageFailed = true"
                                                                 src="{{ route('daily-attendance-monitoring.selfie', ['attendance' => $evidence['attendance_id'], 'type' => $side['type']]) }}"
                                                                 alt="Selfie {{ strtolower($side['title']) }} {{ $correctionDetail['employee']['name'] }}"
-                                                                class="aspect-[4/3] h-full w-full object-cover"
+                                                                class="aspect-[4/3] h-full w-full object-contain"
                                                                 loading="lazy"
                                                                 referrerpolicy="no-referrer"
                                                             >

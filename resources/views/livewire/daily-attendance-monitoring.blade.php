@@ -465,7 +465,7 @@
                                                                 x-on:error="imageFailed = true"
                                                                 src="{{ route('daily-attendance-monitoring.selfie', ['attendance' => $session['id'], 'type' => $side['type']]) }}"
                                                                 alt="Selfie {{ strtolower($side['title']) }} {{ $detail['employee']['name'] }}"
-                                                                class="h-full w-full object-cover"
+                                                                class="h-full w-full object-contain"
                                                                 loading="lazy"
                                                                 referrerpolicy="no-referrer"
                                                             >
