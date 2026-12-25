@@ -1837,3 +1837,202 @@ it('warns only for published payrolls eligible to return to draft and clears the
         ->and($paid->fresh()->status)->toBe(PayrollStatus::Final)
         ->and($paid->fresh()->published_at)->not->toBeNull();
 });
+
+it('cancels a paid payroll without changing its finalization, snapshot, publication, amounts, or items', function () {
+    $admin = pfUser(User::ROLE_ADMIN_PAYROLL);
+    $unit = pfUnit();
+    $employee = pfEmployee($unit, ['employee_number' => 'EMP-CANCEL-SUCCESS']);
+    $bank = pfBank($employee, ['bank_name' => 'BSI', 'account_number' => '111222333', 'account_holder_name' => 'CANCEL SUCCESS']);
+    $finalizedAt = now()->subDay();
+    $publishedAt = now()->subHours(2);
+    $payroll = pfPayroll($employee, $unit, [
+        'status' => PayrollStatus::Final,
+        'payment_status' => PayrollPaymentStatus::Paid,
+        'finalized_at' => $finalizedAt,
+        'finalized_by' => $admin->id,
+        'paid_at' => now()->subHour(),
+        'paid_by' => $admin->id,
+        'bank_name' => $bank->bank_name,
+        'bank_account_number' => $bank->account_number,
+        'bank_account_holder_name' => $bank->account_holder_name,
+        'bank_snapshot_at' => $finalizedAt,
+        'published_at' => $publishedAt,
+        'published_by' => $admin->id,
+    ]);
+    pfItems($payroll);
+    $itemSnapshot = $payroll->items()->get()->map(fn (PayrollItem $item): array => $item->only([
+        'component_name',
+        'amount',
+        'quantity',
+        'rate',
+        'sort_order',
+    ]))->all();
+    $service = app(PayrollFinalizationService::class);
+    $preview = $service->previewCancelPayment($admin, [$payroll->id]);
+
+    $result = $service->cancelPayment($admin, [$payroll->id], $preview['versions']);
+    $payroll->refresh();
+
+    expect($preview['eligible_count'])->toBe(1)
+        ->and($preview['total_net_amount'])->toBe('75000.00')
+        ->and($result['cancelled_count'])->toBe(1)
+        ->and($result['failed_count'])->toBe(0)
+        ->and($payroll->status)->toBe(PayrollStatus::Final)
+        ->and($payroll->payment_status)->toBe(PayrollPaymentStatus::Unpaid)
+        ->and($payroll->paid_at)->toBeNull()
+        ->and($payroll->paid_by)->toBeNull()
+        ->and($payroll->finalized_at)->toEqual($finalizedAt)
+        ->and($payroll->finalized_by)->toBe($admin->id)
+        ->and($payroll->bank_name)->toBe('BSI')
+        ->and($payroll->bank_account_number)->toBe('111222333')
+        ->and($payroll->bank_account_holder_name)->toBe('CANCEL SUCCESS')
+        ->and($payroll->bank_snapshot_at)->toEqual($finalizedAt)
+        ->and($payroll->published_at)->toEqual($publishedAt)
+        ->and($payroll->published_by)->toBe($admin->id)
+        ->and($payroll->total_earnings)->toBe('100000.00')
+        ->and($payroll->total_deductions)->toBe('25000.00')
+        ->and($payroll->net_amount)->toBe('75000.00')
+        ->and($payroll->items()->get()->map(fn (PayrollItem $item): array => $item->only([
+            'component_name',
+            'amount',
+            'quantity',
+            'rate',
+            'sort_order',
+        ]))->all())->toBe($itemSnapshot);
+});
+
+it('rejects draft, unpaid, and incomplete paid metadata from payment cancellation', function () {
+    $admin = pfUser(User::ROLE_ADMIN_PAYROLL);
+    $unit = pfUnit();
+    $draft = pfPayroll(pfEmployee($unit, ['employee_number' => 'EMP-CANCEL-DRAFT']), $unit);
+    $unpaid = pfPayroll(pfEmployee($unit, ['employee_number' => 'EMP-CANCEL-UNPAID']), $unit, [
+        'status' => PayrollStatus::Final,
+        'payment_status' => PayrollPaymentStatus::Unpaid,
+        'finalized_at' => now(),
+        'finalized_by' => $admin->id,
+    ]);
+    $missingPaidBy = pfPayroll(pfEmployee($unit, ['employee_number' => 'EMP-CANCEL-MISSING-BY']), $unit, [
+        'status' => PayrollStatus::Final,
+        'payment_status' => PayrollPaymentStatus::Paid,
+        'finalized_at' => now(),
+        'finalized_by' => $admin->id,
+        'paid_at' => now(),
+        'paid_by' => null,
+    ]);
+    $missingPaidAt = pfPayroll(pfEmployee($unit, ['employee_number' => 'EMP-CANCEL-MISSING-AT']), $unit, [
+        'status' => PayrollStatus::Final,
+        'payment_status' => PayrollPaymentStatus::Paid,
+        'finalized_at' => now(),
+        'finalized_by' => $admin->id,
+        'paid_at' => null,
+        'paid_by' => $admin->id,
+    ]);
+
+    $service = app(PayrollFinalizationService::class);
+    $preview = $service->previewCancelPayment($admin, [
+        $draft->id,
+        $unpaid->id,
+        $missingPaidBy->id,
+        $missingPaidAt->id,
+    ]);
+
+    expect($preview['eligible_count'])->toBe(0)
+        ->and($preview['ineligible_count'])->toBe(4)
+        ->and(collect($preview['ineligible_rows'])->pluck('reason')->all())
+        ->toContain('Hanya payroll Final + Sudah Dibayar yang dapat dibatalkan pembayarannya.')
+        ->toContain('Metadata pembayaran payroll tidak lengkap.');
+});
+
+it('rejects stale cancellation confirmations and leaves the payroll paid', function () {
+    $admin = pfUser(User::ROLE_ADMIN_PAYROLL);
+    $unit = pfUnit();
+    $employee = pfEmployee($unit, ['employee_number' => 'EMP-CANCEL-STALE']);
+    $payroll = pfPayroll($employee, $unit, [
+        'status' => PayrollStatus::Final,
+        'payment_status' => PayrollPaymentStatus::Paid,
+        'finalized_at' => now()->subDay(),
+        'finalized_by' => $admin->id,
+        'paid_at' => now()->subHour(),
+        'paid_by' => $admin->id,
+    ]);
+    pfItems($payroll);
+    $service = app(PayrollFinalizationService::class);
+    $preview = $service->previewCancelPayment($admin, [$payroll->id]);
+    $payroll->update(['net_amount' => '76000.00']);
+
+    $result = $service->cancelPayment($admin, [$payroll->id], $preview['versions']);
+    $payroll->refresh();
+
+    expect($result['cancelled_count'])->toBe(0)
+        ->and($result['failed_count'])->toBe(1)
+        ->and($result['failed_rows'][0]['reason'])->toContain('berubah setelah konfirmasi')
+        ->and($payroll->payment_status)->toBe(PayrollPaymentStatus::Paid)
+        ->and($payroll->paid_at)->not->toBeNull()
+        ->and($payroll->paid_by)->toBe($admin->id);
+});
+
+it('allows a cancelled payroll to be paid again or returned to draft', function () {
+    $admin = pfUser(User::ROLE_ADMIN_PAYROLL);
+    $unit = pfUnit();
+    $employee = pfEmployee($unit, ['employee_number' => 'EMP-CANCEL-REUSE']);
+    $payroll = pfPayroll($employee, $unit, [
+        'status' => PayrollStatus::Final,
+        'payment_status' => PayrollPaymentStatus::Paid,
+        'finalized_at' => now()->subDay(),
+        'finalized_by' => $admin->id,
+        'paid_at' => now()->subHour(),
+        'paid_by' => $admin->id,
+    ]);
+    pfItems($payroll);
+    $service = app(PayrollFinalizationService::class);
+
+    $cancelPreview = $service->previewCancelPayment($admin, [$payroll->id]);
+    $service->cancelPayment($admin, [$payroll->id], $cancelPreview['versions']);
+    $payroll->refresh();
+
+    $paidPreview = $service->previewMarkAsPaid($admin, [$payroll->id]);
+    $paidResult = $service->markAsPaid($admin, [$payroll->id], $paidPreview['versions']);
+    $payroll->refresh();
+
+    expect($paidResult['paid_count'])->toBe(1)
+        ->and($payroll->payment_status)->toBe(PayrollPaymentStatus::Paid);
+
+    $cancelAgainPreview = $service->previewCancelPayment($admin, [$payroll->id]);
+    $service->cancelPayment($admin, [$payroll->id], $cancelAgainPreview['versions']);
+    $returnPreview = $service->previewReturnToDraft($admin, [$payroll->id]);
+    $returnResult = $service->returnToDraft($admin, [$payroll->id], $returnPreview['versions']);
+    $payroll->refresh();
+
+    expect($returnResult['reverted_count'])->toBe(1)
+        ->and($payroll->status)->toBe(PayrollStatus::Draft)
+        ->and($payroll->payment_status)->toBe(PayrollPaymentStatus::Unpaid);
+});
+
+it('cancels selected payroll payments through the confirmation modal and resets selection after success', function () {
+    $admin = pfUser(User::ROLE_ADMIN_PAYROLL);
+    $unit = pfUnit();
+    $employee = pfEmployee($unit, ['employee_number' => 'EMP-CANCEL-LIVEWIRE']);
+    $payroll = pfPayroll($employee, $unit, [
+        'status' => PayrollStatus::Final,
+        'payment_status' => PayrollPaymentStatus::Paid,
+        'finalized_at' => now()->subDay(),
+        'finalized_by' => $admin->id,
+        'paid_at' => now()->subHour(),
+        'paid_by' => $admin->id,
+    ]);
+    pfItems($payroll);
+
+    Livewire::actingAs($admin)
+        ->test(MonthlyPayrollManagement::class)
+        ->set('month', 12)
+        ->set('year', 2026)
+        ->call('setPayrollSelection', $payroll->id, true)
+        ->call('openCancelPaymentConfirmation')
+        ->assertSet('isCancelPaymentConfirmationOpen', true)
+        ->assertSet('cancelPaymentPreview.eligible_count', 1)
+        ->assertSee('bukan pengembalian dana dari bank')
+        ->call('cancelSelectedPayments')
+        ->assertSet('cancelPaymentResult.cancelled_count', 1)
+        ->assertSet('selectedPayrollIds', [])
+        ->assertSet('allFilteredSelected', false);
+});

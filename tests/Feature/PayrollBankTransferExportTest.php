@@ -197,10 +197,10 @@ it('keeps cash payrolls at the bottom globally while preserving each group order
         expect($export['row_count'])->toBe(4)
             ->and($export['total_net_amount'])->toBe('500000.00')
             ->and(array_column($dataRows, 0))->toBe([1, 2, 3, 4])
-            ->and(array_column($dataRows, 1))->toBe(['NIP-TRANSFER-1', 'NIP-TRANSFER-2', 'NIP-CASH-1', 'NIP-CASH-2'])
+            ->and(array_column($dataRows, 1))->toBe(['NIP-TRANSFER-2', 'NIP-TRANSFER-1', 'NIP-CASH-2', 'NIP-CASH-1'])
             ->and(array_column($dataRows, 4))->toBe(['BSI', 'BSI', 'TUNAI', 'TUNAI'])
             ->and(array_column($dataRows, 5))->toBe(['001234567890123456', '001234567890123456', '', ''])
-            ->and(array_column($dataRows, 6))->toBe([$transferOne->employee_name, $transferTwo->employee_name, '', '']);
+            ->and(array_column($dataRows, 6))->toBe([$transferTwo->employee_name, $transferOne->employee_name, '', '']);
     } finally {
         @unlink($export['path']);
     }
@@ -254,7 +254,7 @@ it('includes cash payrolls in unpaid, paid, and all filters with combined summar
         $flat = collect($rows)->flatten()->all();
 
         expect($export['row_count'])->toBe(3)
-            ->and(array_column($dataRows, 1))->toBe(['NIP-TRANSFER-UNPAID', 'NIP-CASH-UNPAID', 'NIP-CASH-PAID'])
+            ->and(array_column($dataRows, 1))->toBe(['NIP-TRANSFER-UNPAID', 'NIP-CASH-PAID', 'NIP-CASH-UNPAID'])
             ->and(array_column($dataRows, 4))->toBe(['BSI', 'TUNAI', 'TUNAI'])
             ->and($flat)->toContain('Jumlah pegawai', 3, 'Total nominal', 'Jumlah belum dibayar', 'Jumlah sudah dibayar');
     } finally {

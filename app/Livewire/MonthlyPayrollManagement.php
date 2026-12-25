@@ -132,6 +132,24 @@ class MonthlyPayrollManagement extends Component
     #[Locked]
     public array $frozenMarkAsPaidVersions = [];
 
+    public bool $isCancelPaymentConfirmationOpen = false;
+
+    /** @var array<string,mixed>|array{} */
+    #[Locked]
+    public array $cancelPaymentPreview = [];
+
+    /** @var array<string,mixed>|array{} */
+    #[Locked]
+    public array $cancelPaymentResult = [];
+
+    /** @var list<int> */
+    #[Locked]
+    public array $frozenCancelPaymentIds = [];
+
+    /** @var array<int,string> */
+    #[Locked]
+    public array $frozenCancelPaymentVersions = [];
+
     public bool $isBankTransferExportOpen = false;
 
     public string $bankTransferPaymentFilter = PayrollBankTransferExportService::FILTER_UNPAID;
@@ -325,6 +343,7 @@ class MonthlyPayrollManagement extends Component
         $this->closeFinalizeConfirmation();
         $this->closeReturnToDraftConfirmation();
         $this->closeMarkAsPaidConfirmation();
+        $this->closeCancelPaymentConfirmation();
         $this->closeBankTransferExport();
         $this->closeSlipPublicationConfirmation();
         $this->payrollSlipPreview = $service->preview($this->actor(), $payrollId);
@@ -511,6 +530,7 @@ class MonthlyPayrollManagement extends Component
         $this->authorize('manage-payroll');
         $this->closeReturnToDraftConfirmation();
         $this->closeMarkAsPaidConfirmation();
+        $this->closeCancelPaymentConfirmation();
         $this->closeBankTransferExport();
         $this->closeSlipPublicationConfirmation();
         $this->closePayrollSlipPreview();
@@ -575,6 +595,7 @@ class MonthlyPayrollManagement extends Component
         $this->authorize('manage-payroll');
         $this->closeFinalizeConfirmation();
         $this->closeMarkAsPaidConfirmation();
+        $this->closeCancelPaymentConfirmation();
         $this->closeBankTransferExport();
         $this->closeSlipPublicationConfirmation();
         $this->closePayrollSlipPreview();
@@ -639,6 +660,7 @@ class MonthlyPayrollManagement extends Component
         $this->authorize('manage-payroll');
         $this->closeFinalizeConfirmation();
         $this->closeReturnToDraftConfirmation();
+        $this->closeCancelPaymentConfirmation();
         $this->closeBankTransferExport();
         $this->closeSlipPublicationConfirmation();
         $this->closePayrollSlipPreview();
@@ -698,12 +720,87 @@ class MonthlyPayrollManagement extends Component
         $this->markAsPaidResult = [];
     }
 
+    public function openCancelPaymentConfirmation(PayrollFinalizationService $service): void
+    {
+        $this->authorize('manage-payroll');
+        $this->closeFinalizeConfirmation();
+        $this->closeReturnToDraftConfirmation();
+        $this->closeMarkAsPaidConfirmation();
+        $this->closeCancelPaymentConfirmation();
+        $this->closeBankTransferExport();
+        $this->closeSlipPublicationConfirmation();
+        $this->closePayrollSlipPreview();
+        $selectedIds = $this->resolvedSelectedPayrollIds();
+
+        if ($selectedIds === []) {
+            $this->addError('selectedPayrolls', 'Pilih minimal satu payroll untuk membatalkan pembayarannya.');
+
+            return;
+        }
+
+        $preview = $service->previewCancelPayment($this->actor(), $selectedIds);
+        $this->frozenCancelPaymentIds = $selectedIds;
+        $this->frozenCancelPaymentVersions = $preview['versions'];
+        $this->cancelPaymentPreview = $preview;
+        $this->isCancelPaymentConfirmationOpen = true;
+        $this->resetValidation();
+    }
+
+    public function closeCancelPaymentConfirmation(): void
+    {
+        $this->isCancelPaymentConfirmationOpen = false;
+        $this->cancelPaymentPreview = [];
+        $this->frozenCancelPaymentIds = [];
+        $this->frozenCancelPaymentVersions = [];
+        $this->resetValidation();
+    }
+
+    public function cancelSelectedPayments(PayrollFinalizationService $service): void
+    {
+        $this->authorize('manage-payroll');
+
+        if (! $this->isCancelPaymentConfirmationOpen || $this->frozenCancelPaymentIds === []) {
+            $this->addError('selectedPayrolls', 'Konfirmasi pembatalan pembayaran tidak valid. Muat ulang dan coba lagi.');
+
+            return;
+        }
+
+        $result = $service->cancelPayment(
+            $this->actor(),
+            $this->frozenCancelPaymentIds,
+            $this->frozenCancelPaymentVersions,
+        );
+        $this->cancelPaymentResult = $result;
+        $this->closeCancelPaymentConfirmation();
+
+        if ($result['failed_count'] === 0 && $result['cancelled_count'] > 0) {
+            $this->resetSelection();
+        }
+
+        $this->resetValidation();
+        $message = $result['cancelled_count'] > 0
+            ? $result['cancelled_count'].' payroll berhasil dibatalkan pembayarannya.'
+            : 'Tidak ada pembayaran payroll yang dibatalkan.';
+        $this->dispatch(
+            'annur-toast',
+            message: $message,
+            type: $result['cancelled_count'] > 0 && $result['failed_count'] === 0 ? 'success' : 'warning',
+        );
+    }
+
+    public function dismissCancelPaymentResult(): void
+    {
+        $this->authorize('manage-payroll');
+        $this->cancelPaymentResult = [];
+    }
+
     public function openBankTransferExport(PayrollBankTransferExportService $service): void
     {
         $this->authorize('manage-payroll');
         $this->closeFinalizeConfirmation();
         $this->closeReturnToDraftConfirmation();
         $this->closeMarkAsPaidConfirmation();
+        $this->closeCancelPaymentConfirmation();
         $this->closeSlipPublicationConfirmation();
         $this->closePayrollSlipPreview();
         $selectedIds = $this->resolvedSelectedPayrollIds();
@@ -789,6 +886,7 @@ class MonthlyPayrollManagement extends Component
         $this->closeFinalizeConfirmation();
         $this->closeReturnToDraftConfirmation();
         $this->closeMarkAsPaidConfirmation();
+        $this->closeCancelPaymentConfirmation();
         $this->closeBankTransferExport();
         $this->closePayrollSlipPreview();
         $selectedIds = $this->resolvedSelectedPayrollIds();
@@ -869,6 +967,7 @@ class MonthlyPayrollManagement extends Component
         $this->finalizeResult = [];
         $this->returnToDraftResult = [];
         $this->markAsPaidResult = [];
+        $this->cancelPaymentResult = [];
         $this->slipPublicationResult = [];
     }
 
@@ -974,7 +1073,7 @@ class MonthlyPayrollManagement extends Component
 
     /**
      * @param  list<int>  $pageIds
-     * @return array{selected_count:int,selected_net_amount:string,eligible_count:int,return_to_draft_eligible_count:int,mark_paid_eligible_count:int,bank_transfer_export_eligible_count:int,publish_eligible_count:int,ineligible_count:int,page_selected_count:int,all_page_selected:bool}
+     * @return array{selected_count:int,selected_net_amount:string,eligible_count:int,return_to_draft_eligible_count:int,mark_paid_eligible_count:int,cancel_payment_eligible_count:int,bank_transfer_export_eligible_count:int,publish_eligible_count:int,ineligible_count:int,page_selected_count:int,all_page_selected:bool}
      */
     private function selectionSummary(array $pageIds): array
     {
@@ -992,6 +1091,10 @@ class MonthlyPayrollManagement extends Component
                 [PayrollStatus::Final->value, PayrollPaymentStatus::Unpaid->value],
             )
             ->selectRaw(
+                'COALESCE(SUM(CASE WHEN status = ? AND payment_status = ? THEN 1 ELSE 0 END), 0) AS cancel_payment_eligible_count',
+                [PayrollStatus::Final->value, PayrollPaymentStatus::Paid->value],
+            )
+            ->selectRaw(
                 'COALESCE(SUM(CASE WHEN status = ? AND net_amount > 0 THEN 1 ELSE 0 END), 0) AS bank_transfer_export_eligible_count',
                 [PayrollStatus::Final->value],
             )
@@ -1004,6 +1107,7 @@ class MonthlyPayrollManagement extends Component
         $selectedCount = (int) ($summary?->selected_count ?? 0);
         $eligibleCount = (int) ($summary?->eligible_count ?? 0);
         $returnToDraftEligibleCount = (int) ($summary?->return_to_draft_eligible_count ?? 0);
+        $cancelPaymentEligibleCount = (int) ($summary?->cancel_payment_eligible_count ?? 0);
         $bankTransferExportEligibleCount = (int) ($summary?->bank_transfer_export_eligible_count ?? 0);
         $publishEligibleCount = (int) ($summary?->publish_eligible_count ?? 0);
         $selectedIds = $this->allFilteredSelected
@@ -1019,6 +1123,7 @@ class MonthlyPayrollManagement extends Component
             'eligible_count' => $eligibleCount,
             'return_to_draft_eligible_count' => $returnToDraftEligibleCount,
             'mark_paid_eligible_count' => $returnToDraftEligibleCount,
+            'cancel_payment_eligible_count' => $cancelPaymentEligibleCount,
             'bank_transfer_export_eligible_count' => $bankTransferExportEligibleCount,
             'publish_eligible_count' => $publishEligibleCount,
             'ineligible_count' => max(0, $selectedCount - $eligibleCount),

@@ -372,6 +372,144 @@ class PayrollFinalizationService
      *   eligible_count:int,
      *   ineligible_count:int,
      *   total_net_amount:string,
+     *   versions:array<int,string>,
+     *   eligible_rows:list<array{payroll_id:int,employee_name:string,employee_number:string,primary_unit_name:string,net_amount:string}>,
+     *   ineligible_rows:list<array{payroll_id:int,employee_name:string,employee_number:string,primary_unit_name:string,reason:string}>
+     * }
+     */
+    public function previewCancelPayment(User $actor, array $payrollIds): array
+    {
+        Gate::forUser($actor)->authorize('manage-payroll');
+
+        $normalizedIds = $this->normalizedPayrollIds($payrollIds);
+        $preview = [
+            'selected_count' => count($normalizedIds),
+            'eligible_count' => 0,
+            'ineligible_count' => 0,
+            'total_net_amount' => '0.00',
+            'versions' => [],
+            'eligible_rows' => [],
+            'ineligible_rows' => [],
+        ];
+
+        if ($normalizedIds === []) {
+            return $preview;
+        }
+
+        $payrolls = Payroll::query()
+            ->whereIn('id', $normalizedIds)
+            ->get([
+                'id',
+                'employee_name',
+                'employee_number',
+                'primary_unit_name',
+                'status',
+                'payment_status',
+                'total_earnings',
+                'total_deductions',
+                'net_amount',
+                'finalized_at',
+                'finalized_by',
+                'paid_at',
+                'paid_by',
+                'published_at',
+                'published_by',
+                'bank_name',
+                'bank_account_number',
+                'bank_account_holder_name',
+                'bank_snapshot_at',
+                'updated_at',
+            ])
+            ->keyBy('id');
+        $totals = $this->itemSnapshots($normalizedIds);
+
+        foreach ($normalizedIds as $payrollId) {
+            $payroll = $payrolls->get($payrollId);
+
+            if (! $payroll instanceof Payroll) {
+                $preview['ineligible_count']++;
+                $preview['ineligible_rows'][] = $this->row($payrollId, 'Payroll', '-', '-', 'Payroll tidak tersedia.');
+
+                continue;
+            }
+
+            $reason = $this->cancelPaymentIneligibilityReason($payroll);
+
+            if ($reason !== null) {
+                $preview['ineligible_count']++;
+                $preview['ineligible_rows'][] = $this->row(
+                    $payroll->id,
+                    $payroll->employee_name,
+                    $payroll->employee_number,
+                    $payroll->primary_unit_name,
+                    $reason,
+                );
+
+                continue;
+            }
+
+            $preview['eligible_count']++;
+            $preview['total_net_amount'] = bcadd($preview['total_net_amount'], $this->money($payroll->net_amount), 2);
+            $preview['versions'][$payroll->id] = $this->confirmationVersion($payroll, $totals->get($payroll->id));
+            $preview['eligible_rows'][] = [
+                'payroll_id' => $payroll->id,
+                'employee_name' => $payroll->employee_name,
+                'employee_number' => $payroll->employee_number,
+                'primary_unit_name' => $payroll->primary_unit_name,
+                'net_amount' => $this->money($payroll->net_amount),
+            ];
+        }
+
+        return $preview;
+    }
+
+    /**
+     * @param  list<int>  $payrollIds
+     * @param  array<int,string>  $confirmationVersions
+     * @return array{
+     *   selected_count:int,
+     *   eligible_count:int,
+     *   ineligible_count:int,
+     *   cancelled_count:int,
+     *   failed_count:int,
+     *   total_net_amount:string,
+     *   failed_rows:list<array{payroll_id:int,employee_name:string,employee_number:string,primary_unit_name:string,reason:string}>
+     * }
+     */
+    public function cancelPayment(User $actor, array $payrollIds, array $confirmationVersions = []): array
+    {
+        Gate::forUser($actor)->authorize('manage-payroll');
+
+        $normalizedIds = $this->normalizedPayrollIds($payrollIds);
+        $this->validateConfirmationVersions($confirmationVersions);
+        $result = [
+            'selected_count' => count($normalizedIds),
+            'eligible_count' => 0,
+            'ineligible_count' => 0,
+            'cancelled_count' => 0,
+            'failed_count' => 0,
+            'total_net_amount' => '0.00',
+            'failed_rows' => [],
+        ];
+
+        if ($normalizedIds === []) {
+            return $result;
+        }
+
+        foreach (array_chunk($normalizedIds, self::CHUNK_SIZE) as $chunk) {
+            $this->cancelPaymentChunk($chunk, $confirmationVersions, $result);
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  list<int>  $payrollIds
+     * @return array{
+     *   selected_count:int,
+     *   eligible_count:int,
+     *   ineligible_count:int,
+     *   total_net_amount:string,
      *   zero_net_count:int,
      *   versions:array<int,string>,
      *   eligible_rows:list<array{payroll_id:int,employee_name:string,employee_number:string,primary_unit_name:string,net_amount:string}>,
@@ -757,6 +895,97 @@ class PayrollFinalizationService
     }
 
     /**
+     * @param  list<int>  $chunk
+     * @param  array<int,string>  $confirmationVersions
+     * @param  array{
+     *   selected_count:int,
+     *   eligible_count:int,
+     *   ineligible_count:int,
+     *   cancelled_count:int,
+     *   failed_count:int,
+     *   total_net_amount:string,
+     *   failed_rows:list<array{payroll_id:int,employee_name:string,employee_number:string,primary_unit_name:string,reason:string}>
+     * }  $result
+     */
+    private function cancelPaymentChunk(array $chunk, array $confirmationVersions, array &$result): void
+    {
+        $chunkResult = DB::transaction(function () use ($chunk, $confirmationVersions): array {
+            $committedResult = [
+                'eligible_count' => 0,
+                'ineligible_count' => 0,
+                'cancelled_count' => 0,
+                'failed_count' => 0,
+                'total_net_amount' => '0.00',
+                'failed_rows' => [],
+            ];
+            $payrolls = Payroll::query()
+                ->whereIn('id', $chunk)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+            $totals = $this->itemSnapshots($chunk);
+
+            foreach ($chunk as $payrollId) {
+                $payroll = $payrolls->get($payrollId);
+
+                if (! $payroll instanceof Payroll) {
+                    $committedResult['ineligible_count']++;
+                    $committedResult['failed_count']++;
+                    $committedResult['failed_rows'][] = $this->row($payrollId, 'Payroll', '-', '-', 'Payroll tidak tersedia.');
+
+                    continue;
+                }
+
+                $reason = $this->cancelPaymentIneligibilityReason($payroll);
+                $expectedVersion = $confirmationVersions[$payroll->id] ?? null;
+                $actualVersion = $this->confirmationVersion($payroll, $totals->get($payroll->id));
+
+                if ($reason === null && (! is_string($expectedVersion) || ! hash_equals($actualVersion, $expectedVersion))) {
+                    $reason = 'Data payroll berubah setelah konfirmasi. Periksa kembali sebelum membatalkan pembayaran.';
+                }
+
+                if ($reason !== null) {
+                    $committedResult['ineligible_count']++;
+                    $committedResult['failed_count']++;
+                    $committedResult['failed_rows'][] = $this->row(
+                        $payroll->id,
+                        $payroll->employee_name,
+                        $payroll->employee_number,
+                        $payroll->primary_unit_name,
+                        $reason,
+                    );
+
+                    continue;
+                }
+
+                $payroll->forceFill([
+                    'payment_status' => PayrollPaymentStatus::Unpaid,
+                    'paid_at' => null,
+                    'paid_by' => null,
+                ])->save();
+
+                $committedResult['eligible_count']++;
+                $committedResult['cancelled_count']++;
+                $committedResult['total_net_amount'] = bcadd(
+                    $committedResult['total_net_amount'],
+                    $this->money($payroll->net_amount),
+                    2,
+                );
+            }
+
+            return $committedResult;
+        }, attempts: 3);
+
+        $result['eligible_count'] += $chunkResult['eligible_count'];
+        $result['ineligible_count'] += $chunkResult['ineligible_count'];
+        $result['cancelled_count'] += $chunkResult['cancelled_count'];
+        $result['failed_count'] += $chunkResult['failed_count'];
+        $result['total_net_amount'] = bcadd($result['total_net_amount'], $chunkResult['total_net_amount'], 2);
+        $result['failed_rows'] = [...$result['failed_rows'], ...$chunkResult['failed_rows']];
+    }
+
+    /**
      * @param  list<int>  $payrollIds
      * @return Collection<int,object{payroll_id:int,earnings_total:string,deductions_total:string,item_count:int,item_fingerprint:string}>
      */
@@ -949,6 +1178,19 @@ class PayrollFinalizationService
 
         if (bccomp($netAmount, '0.00', 2) === -1) {
             return 'Gaji bersih bernilai negatif. Payroll tidak valid untuk dibayar.';
+        }
+
+        return null;
+    }
+
+    private function cancelPaymentIneligibilityReason(Payroll $payroll): ?string
+    {
+        if ($payroll->status !== PayrollStatus::Final || $payroll->payment_status !== PayrollPaymentStatus::Paid) {
+            return 'Hanya payroll Final + Sudah Dibayar yang dapat dibatalkan pembayarannya.';
+        }
+
+        if ($payroll->paid_at === null || $payroll->paid_by === null) {
+            return 'Metadata pembayaran payroll tidak lengkap.';
         }
 
         return null;

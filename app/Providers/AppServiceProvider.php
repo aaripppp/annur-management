@@ -118,6 +118,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('manage-accounts', static fn (User $user): bool => $user->isSuperAdmin());
         Gate::define('manage-payroll', static fn (User $user): bool => $user->isActive()
             && ($user->isSuperAdmin() || $user->isAdminPayroll()));
+        Gate::define('manage-thr', static fn (User $user): bool => $user->isActive()
+            && ($user->isSuperAdmin() || $user->isAdminPayroll()));
         Gate::define('manage-employee-bank-account', static fn (User $user): bool => $user->isActive()
             && ($user->isSuperAdmin() || $user->isAdminPayroll() || $user->isAdminKepegawaian()));
         Gate::define('input-payroll-quantity', static fn (User $user): bool => $user->isActive()

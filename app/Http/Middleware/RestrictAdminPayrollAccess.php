@@ -31,6 +31,8 @@ class RestrictAdminPayrollAccess
         'payroll-quantity-input.index',
         'payroll-report.index',
         'payroll-report.export',
+        'thr-management.index',
+        'thr-management.slip-pdf',
         'profile.edit',
         'profile.update',
         'password.update',
@@ -53,6 +55,7 @@ class RestrictAdminPayrollAccess
         'payroll-fix',
         'payroll-quantity-input',
         'payroll-report',
+        'thr-management',
     ];
 
     /**

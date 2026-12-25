@@ -2,7 +2,7 @@
 @php
     $pageTitle = match(true) {
         request()->routeIs('employee.home') => 'Beranda Pegawai',
-        request()->routeIs('employee.payslips.*') => 'Slip Gaji',
+        request()->routeIs('employee.payslips.*', 'employee.thr-slips.*') => 'Penghasilan',
         request()->routeIs('dashboard') => 'Dashboard',
         request()->routeIs('employees.*') => 'Data Pegawai',
         request()->routeIs('school-units.*') => 'Unit Sekolah',
@@ -23,6 +23,7 @@
         request()->routeIs('monthly-payroll.*', 'payroll-fix.*') => 'Penggajian Bulanan',
         request()->routeIs('payroll-quantity-input.*') => 'Input Data Payroll',
         request()->routeIs('payroll-report.*') => 'Laporan Payroll',
+        request()->routeIs('thr-management.*') => 'Pengelolaan THR',
         request()->routeIs('calon-siswa.*') => 'Calon Siswa',
         request()->routeIs('siswa.exam-eligibility') => 'Kelayakan Ujian',
         request()->routeIs('siswa.*') => 'Data Siswa',

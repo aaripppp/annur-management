@@ -35,7 +35,7 @@ class PayrollSlipService
     /** @return array<string,mixed> */
     public function official(User $actor, int $payrollId): array
     {
-        return $this->projection($actor, $payrollId, true);
+        return $this->projection($actor, $payrollId, false);
     }
 
     /**
@@ -187,7 +187,7 @@ class PayrollSlipService
                 'deductions_formatted' => $this->formatMoney($payroll->total_deductions),
                 'net_formatted' => $this->formatMoney($payroll->net_amount),
             ],
-            'can_print' => $isPaid,
+            'can_print' => true,
             'filename' => 'Slip_Gaji_'.($safeNumber !== '' ? $safeNumber : 'Payroll_'.$payroll->id).'_'.str_replace(' ', '_', $periodLabel).'.pdf',
         ];
     }

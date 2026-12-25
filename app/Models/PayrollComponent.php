@@ -46,4 +46,10 @@ class PayrollComponent extends Model
     {
         return $this->hasMany(PayrollItem::class);
     }
+
+    /** @return HasMany<ThrItem, $this> */
+    public function thrItems(): HasMany
+    {
+        return $this->hasMany(ThrItem::class);
+    }
 }

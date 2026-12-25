@@ -16,6 +16,7 @@ class RestrictEmployeeAccess
         'employee-home',
         'employee-payslips',
         'employee-payslip-show',
+        'employee-thr-slip-show',
     ];
 
     public function __construct(private EmployeeAccessService $employeeAccessService) {}
@@ -61,6 +62,7 @@ class RestrictEmployeeAccess
             'employee.profile.*',
             'employee.password.update',
             'employee.payslips.*',
+            'employee.thr-slips.*',
             'employee.logout',
             'employee.pwa.*',
             'profile.edit',

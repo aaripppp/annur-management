@@ -222,6 +222,12 @@ class Employee extends Model
         return $this->hasMany(Payroll::class);
     }
 
+    /** @return HasMany<ThrTransaction, $this> */
+    public function thrTransactions(): HasMany
+    {
+        return $this->hasMany(ThrTransaction::class);
+    }
+
     /** @return HasOne<EmployeeBankAccount, $this> */
     public function bankAccount(): HasOne
     {

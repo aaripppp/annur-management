@@ -7,9 +7,9 @@
             'icon' => 'home',
         ],
         [
-            'label' => 'Slip Gaji',
+            'label' => 'Penghasilan',
             'href' => route('employee.payslips.index'),
-            'active' => request()->routeIs('employee.payslips.*'),
+            'active' => request()->routeIs('employee.payslips.*') || request()->routeIs('employee.thr-slips.*'),
             'icon' => 'wallet',
         ],
         [

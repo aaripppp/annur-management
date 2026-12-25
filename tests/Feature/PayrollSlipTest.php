@@ -129,8 +129,8 @@ it('enforces slip eligibility for draft, final unpaid, final paid, and published
 
     expect(fn () => $service->preview($actor, $draft->id))->toThrow(ValidationException::class)
         ->and(fn () => $service->official($actor, $draft->id))->toThrow(ValidationException::class)
-        ->and($service->preview($actor, $unpaid->id)['can_print'])->toBeFalse()
-        ->and(fn () => $service->official($actor, $unpaid->id))->toThrow(ValidationException::class)
+        ->and($service->preview($actor, $unpaid->id)['can_print'])->toBeTrue()
+        ->and($service->official($actor, $unpaid->id)['can_print'])->toBeTrue()
         ->and($service->preview($actor, $paid->id)['can_print'])->toBeTrue()
         ->and($service->official($actor, $paid->id)['can_print'])->toBeTrue()
         ->and($service->official($actor, $published->id)['can_print'])->toBeTrue();
@@ -255,10 +255,11 @@ it('renders and downloads a paid cash payroll slip without bank information', fu
     $response->assertOk()->assertDownload('Slip_Gaji_46768909_Desember_2026.pdf');
 });
 
-it('rejects direct PDF access for unpaid payroll, unauthorized roles, and guests', function () {
+it('rejects direct PDF access for draft payroll, unauthorized roles, and guests', function () {
     $admin = slipUser();
     $unit = slipUnit();
-    $unpaid = slipPayroll($admin, slipEmployee($unit), $unit);
+    $draft = slipPayroll($admin, slipEmployee($unit), $unit, ['status' => PayrollStatus::Draft]);
+    slipItem($draft);
     $paid = slipPayroll($admin, slipEmployee($unit, ['employee_number' => '46768910']), $unit, [
         'payment_status' => PayrollPaymentStatus::Paid,
         'paid_at' => now(),
@@ -273,8 +274,8 @@ it('rejects direct PDF access for unpaid payroll, unauthorized roles, and guests
         expect($response->getStatusCode())->not->toBe(200);
     }
 
-    $unpaidResponse = $this->actingAs($admin)->get(route('monthly-payroll.slip-pdf', ['payroll' => $unpaid]));
-    expect($unpaidResponse->getStatusCode())->toBe(403);
+    $draftResponse = $this->actingAs($admin)->get(route('monthly-payroll.slip-pdf', ['payroll' => $draft]));
+    expect($draftResponse->getStatusCode())->toBe(403);
 });
 
 it('authorizes slip service for payroll admins and rejects other roles', function () {
@@ -427,12 +428,12 @@ it('shows slip action and preview according to payroll status without changing s
         ->call('setPayrollSelection', $paid->id, true)
         ->call('openPayrollSlipPreview', $unpaid->id)
         ->assertSet('isPayrollSlipPreviewOpen', true)
-        ->assertSet('payrollSlipPreview.can_print', false)
-        ->assertSee('Slip gaji dapat dicetak dan diunduh')
+        ->assertSet('payrollSlipPreview.can_print', true)
         ->assertSee('Bendahara')
         ->assertSee('Penerima Gaji')
         ->assertSee('( Nama Snapshot )')
-        ->assertSeeHtml('type="button" disabled data-testid="print-payroll-slip"')
+        ->assertSeeHtml('data-testid="print-payroll-slip"')
+        ->assertSeeHtml('data-testid="download-payroll-slip"')
         ->assertSet('selectedPayrollIds', [$paid->id])
         ->call('closePayrollSlipPreview')
         ->assertSet('selectedPayrollIds', [$paid->id])

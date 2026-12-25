@@ -1,6 +1,6 @@
 @php
     $isStaffingActive = ($isStaffingActive ?? false) || request()->routeIs('employees.*', 'school-units.*', 'attendance-locations.*', 'daily-attendance-monitoring.*', 'attendance-recap.*', 'attendance-report.*', 'attendance-selfie-maintenance.*', 'employee-schedules.*', 'attendance-group-work-schedules.*', 'attendance-group-calendar.*', 'work-shifts.*', 'schedule-templates.*', 'bulk-schedule-assignments.*');
-    $isPayrollActive = ($isPayrollActive ?? false) || request()->routeIs('payroll-dashboard.*', 'payroll-components.*', 'payroll-employee-configuration.*', 'monthly-payroll.*', 'payroll-fix.*', 'payroll-quantity-input.*', 'payroll-report.*');
+    $isPayrollActive = ($isPayrollActive ?? false) || request()->routeIs('payroll-dashboard.*', 'payroll-components.*', 'payroll-employee-configuration.*', 'monthly-payroll.*', 'payroll-fix.*', 'payroll-quantity-input.*', 'payroll-report.*', 'thr-management.*');
 @endphp
 
 <!-- Sidebar header -->
@@ -263,6 +263,10 @@
                     <a class="{{ request()->routeIs('payroll-report.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-report.index') }}">
                         <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="summarize">summarize</span>
                         <span>Laporan Payroll</span>
+                    </a>
+                    <a class="{{ request()->routeIs('thr-management.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('thr-management.index') }}">
+                        <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="redeem">redeem</span>
+                        <span>Pengelolaan THR</span>
                     </a>
                 </div>
             </div>
@@ -548,6 +552,10 @@
                 <a class="{{ request()->routeIs('payroll-report.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('payroll-report.index') }}">
                     <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="summarize">summarize</span>
                     <span>Laporan Payroll</span>
+                </a>
+                <a class="{{ request()->routeIs('thr-management.*') ? 'bg-secondary-container text-on-secondary-container font-bold' : 'text-on-primary-container hover:bg-on-primary-fixed-variant hover:text-on-primary' }} flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-body-sm transition-colors duration-200" href="{{ route('thr-management.index') }}">
+                    <span class="material-symbols-outlined shrink-0 text-[20px]" data-icon="redeem">redeem</span>
+                    <span>Pengelolaan THR</span>
                 </a>
             </div>
         </div>

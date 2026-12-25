@@ -169,6 +169,10 @@
                             <span class="material-symbols-outlined text-[17px]" aria-hidden="true">check_circle</span>
                             <span>Tandai Sudah Dibayar</span>
                         </button>
+                        <button type="button" wire:click="openCancelPaymentConfirmation" wire:loading.attr="disabled" data-testid="open-cancel-payment-payroll" @disabled($selectionSummary['cancel_payment_eligible_count'] === 0) class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-error/40 bg-error-container px-2.5 py-1.5 font-label-sm text-on-error-container hover:bg-error-container/80 disabled:cursor-not-allowed disabled:opacity-60">
+                            <span class="material-symbols-outlined text-[17px]" aria-hidden="true">cancel</span>
+                            <span>Batalkan Pembayaran</span>
+                        </button>
                         <button type="button" wire:click="openBankTransferExport" wire:loading.attr="disabled" data-testid="open-bank-transfer-export" @disabled($selectionSummary['bank_transfer_export_eligible_count'] === 0) class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-600 bg-surface-container-lowest px-2.5 py-1.5 font-label-sm text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60">
                             <span class="material-symbols-outlined text-[17px]" aria-hidden="true">download</span>
                             <span>Export Transfer Bank</span>
@@ -200,8 +204,8 @@
         @endif
 
         <div class="max-w-full overflow-x-auto">
-            <table class="w-full min-w-[1480px] text-left">
-                <thead class="border-b border-outline-variant bg-surface-container-low">
+            <table class="w-full min-w-[1480px] align-middle text-left">
+                <thead class="border-b border-outline-variant bg-surface-container-low align-middle whitespace-nowrap">
                     <tr class="text-label-sm uppercase tracking-wider text-on-surface-variant">
                         <th class="w-16 px-4 py-3 text-center">No</th>
                         <th class="w-14 px-3 py-3 text-center">
@@ -219,7 +223,7 @@
                         <th class="w-32 min-w-32 px-4 py-3 text-center">Aksi</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-outline-variant">
+                <tbody class="divide-y divide-outline-variant align-middle">
                     @forelse ($payrolls as $payroll)
                         @php($isSelected = $allFilteredSelected || in_array($payroll->id, $selectedPayrollIds, true))
                         <tr wire:key="monthly-payroll-{{ $payroll->id }}" class="{{ $isSelected ? 'bg-primary-fixed/20' : 'hover:bg-surface-container-low/50' }}">
@@ -227,8 +231,8 @@
                             <td class="px-3 py-4 text-center">
                                 <input type="checkbox" wire:key="payroll-select-row-{{ $payroll->id }}-{{ $isSelected ? '1' : '0' }}" wire:change="setPayrollSelection({{ $payroll->id }}, $event.target.checked)" @checked($isSelected) data-testid="payroll-select-{{ $payroll->id }}" aria-label="Pilih payroll {{ $payroll->employee_name }}" class="h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary">
                             </td>
-                            <td class="px-5 py-4"><p class="font-label-lg text-on-surface">{{ $payroll->employee_name }}</p><p class="font-numeric-data text-body-sm text-on-surface-variant">{{ $payroll->employee_number }}</p></td>
-                            <td class="px-5 py-4 text-body-md text-on-surface">{{ $payroll->primary_unit_name }}</td>
+                            <td class="whitespace-nowrap px-5 py-4"><p class="whitespace-nowrap font-label-lg text-on-surface">{{ $payroll->employee_name }}</p><p class="whitespace-nowrap font-numeric-data text-body-sm text-on-surface-variant">{{ $payroll->employee_number }}</p></td>
+                            <td class="whitespace-nowrap px-5 py-4 text-body-md text-on-surface">{{ $payroll->primary_unit_name }}</td>
                             <td class="whitespace-nowrap px-5 py-4 text-right font-numeric-data text-on-surface">{{ $this->formatMoney($payroll->total_earnings) }}</td>
                             <td class="whitespace-nowrap px-5 py-4 text-right font-numeric-data text-on-surface">{{ $this->formatMoney($payroll->total_deductions) }}</td>
                             <td class="whitespace-nowrap px-5 py-4 text-right font-numeric-data font-semibold text-on-surface">{{ $this->formatMoney($payroll->net_amount) }}</td>
@@ -244,12 +248,10 @@
                             </td>
                             <td class="min-w-44 px-5 py-4 text-center"><span class="inline-flex min-h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-1 text-label-sm leading-none {{ $payroll->payment_status === \App\Enums\PayrollPaymentStatus::Paid ? 'bg-primary-fixed text-on-primary-fixed' : 'bg-error-container text-on-error-container' }}">{{ $payroll->payment_status === \App\Enums\PayrollPaymentStatus::Paid ? 'Sudah Dibayar' : 'Belum Dibayar' }}</span></td>
                             <td class="min-w-36 px-5 py-4 text-center" data-testid="payroll-publication-status-{{ $payroll->id }}">
-                                @if ($payroll->status === \App\Enums\PayrollStatus::Draft)
-                                    <span class="inline-flex min-h-7 shrink-0 items-center justify-center whitespace-nowrap text-on-surface-variant">—</span>
-                                @elseif ($payroll->published_at === null)
-                                    <span class="inline-flex min-h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-surface-container-high px-3 py-1 text-label-sm leading-none text-on-surface-variant">Belum Terbit</span>
+                                @if ($payroll->status !== \App\Enums\PayrollStatus::Draft && $payroll->published_at !== null)
+                                    <span class="inline-flex min-h-7 items-center justify-center whitespace-nowrap rounded-full bg-emerald-50 px-3 py-1 text-label-sm leading-none text-emerald-800">Terbit</span>
                                 @else
-                                    <span class="inline-flex min-h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-emerald-50 px-3 py-1 text-label-sm leading-none text-emerald-800">Terbit</span>
+                                    <span class="inline-flex min-h-7 items-center justify-center whitespace-nowrap rounded-full bg-surface-container-high px-3 py-1 text-label-sm leading-none text-on-surface-variant">Belum Terbit</span>
                                 @endif
                             </td>
                             <td class="w-32 min-w-32 px-4 py-4 text-center">
@@ -292,7 +294,7 @@
     </section>
 
     @if ($isPayrollSlipPreviewOpen && $payrollSlipPreview !== [] && $payrollSlipPreviewId !== null)
-        <div wire:key="payroll-slip-preview-{{ $payrollSlipPreviewId }}" class="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-on-surface/60 p-3 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="payroll-slip-preview-title" x-data="{ printLoading: false, downloadLoading: false }" x-init="$nextTick(() => $refs.closePayrollSlip.focus())" @keydown.escape.window="$wire.closePayrollSlipPreview()">
+        <div wire:key="payroll-slip-preview-{{ $payrollSlipPreviewId }}" class="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-on-surface/60 p-3 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="payroll-slip-preview-title" x-data="{ printLoading: false, downloadLoading: false, async downloadPdf(event) { if (this.downloadLoading) { return; } const downloadUrl = event.currentTarget.href; this.downloadLoading = true; try { const response = await fetch(downloadUrl, { credentials: 'same-origin' }); if (! response.ok) { throw new Error('PDF download failed'); } const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = new URL(downloadUrl, window.location.origin).pathname.split('/').pop() || 'slip-gaji.pdf'; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); } catch (error) { /* Reset below when the request fails. */ } finally { this.downloadLoading = false; } } }" x-init="$nextTick(() => $refs.closePayrollSlip.focus())" @keydown.escape.window="$wire.closePayrollSlipPreview()">
             <div class="my-auto flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-surface-container-lowest shadow-2xl">
                 <div class="flex shrink-0 items-center justify-between gap-4 border-b border-outline-variant px-5 py-4 sm:px-6">
                     <div class="flex min-w-0 items-center gap-3">
@@ -318,7 +320,7 @@
 
                 <div class="shrink-0 border-t border-outline-variant bg-surface-container-lowest px-5 py-4 sm:px-6">
                     @if (! $payrollSlipPreview['can_print'])
-                        <p class="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-body-sm text-amber-900" data-testid="payroll-slip-unpaid-note">Slip gaji dapat dicetak dan diunduh setelah penggajian ditandai sudah dibayar.</p>
+                        <p class="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-body-sm text-amber-900" data-testid="payroll-slip-unpaid-note">Slip gaji belum dapat dicetak atau diunduh.</p>
                     @endif
                     <div class="flex flex-wrap items-center justify-end gap-2">
                         <button x-ref="closePayrollSlip" type="button" wire:click="closePayrollSlipPreview" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-outline-variant px-4 py-2 font-label-md text-on-surface-variant hover:bg-surface-container-high">Tutup</button>
@@ -327,7 +329,7 @@
                                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">print</span>
                                 <span x-text="printLoading ? 'Membuka...' : 'Cetak'">Cetak</span>
                             </a>
-                            <a href="{{ route('monthly-payroll.slip-pdf', ['payroll' => $payrollSlipPreviewId, 'mode' => 'download']) }}" @click="if (downloadLoading) { $event.preventDefault() } else { downloadLoading = true }" :class="downloadLoading && 'pointer-events-none opacity-60'" data-testid="download-payroll-slip" class="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-4 py-2 font-label-md text-on-primary hover:bg-primary/90">
+                            <a href="{{ route('monthly-payroll.slip-pdf', ['payroll' => $payrollSlipPreviewId, 'mode' => 'download']) }}" @click.prevent="downloadPdf($event)" :class="downloadLoading && 'pointer-events-none opacity-60'" data-testid="download-payroll-slip" class="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-4 py-2 font-label-md text-on-primary hover:bg-primary/90">
                                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
                                 <span x-text="downloadLoading ? 'Menyiapkan...' : 'Unduh PDF'">Unduh PDF</span>
                             </a>
@@ -563,8 +565,8 @@
                     @endif
 
                     <p class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-body-sm text-amber-900" data-testid="mark-paid-warning-transfer">Pastikan seluruh pembayaran gaji pegawai yang akan diproses telah berhasil dilakukan.</p>
-                    <p class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-body-sm text-amber-900" data-testid="mark-paid-warning-locked">Penggajian yang sudah dibayar tidak dapat dikembalikan ke Draft.</p>
-                    <p class="rounded-lg bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant" data-testid="mark-paid-warning-slip">Slip gaji belum otomatis diterbitkan.</p>
+                    <p class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-body-sm text-amber-900" data-testid="mark-paid-warning-locked">Untuk mengembalikan penggajian ke Draft, batalkan pembayaran terlebih dahulu.</p>
+                    <p class="rounded-lg bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant" data-testid="mark-paid-warning-slip">Penandaan pembayaran tidak mengubah status publikasi slip gaji.</p>
 
                     @error('selectedPayrolls')<p class="text-body-sm text-error">{{ $message }}</p>@enderror
 
@@ -609,6 +611,83 @@
 
                     <div class="flex justify-end">
                         <button x-ref="closeMarkPaidResult" type="button" wire:click="dismissMarkAsPaidResult" data-testid="dismiss-mark-paid-result" class="min-h-11 rounded-xl bg-primary px-5 py-2.5 font-label-lg text-on-primary">Tutup</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    @if ($isCancelPaymentConfirmationOpen && $cancelPaymentPreview !== [])
+        <div class="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-on-surface/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cancel-payment-title" x-data x-init="$nextTick(() => $refs.cancelCancelPayment.focus())" @keydown.escape.window="$wire.closeCancelPaymentConfirmation()">
+            <div class="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-surface-container-lowest shadow-2xl">
+                <div class="border-b border-outline-variant px-5 py-5 sm:px-6">
+                    <h2 id="cancel-payment-title" class="text-headline-sm font-headline-sm text-on-surface">Batalkan Pembayaran</h2>
+                    <p class="mt-2 text-body-md text-on-surface-variant">Batalkan pencatatan pembayaran payroll pegawai terpilih.</p>
+                </div>
+                <form wire:submit="cancelSelectedPayments" class="space-y-4 p-5 sm:p-6">
+                    <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Pegawai dipilih</dt><dd data-testid="cancel-payment-preview-selected" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($cancelPaymentPreview['selected_count'] ?? 0), 0, ',', '.') }}</dd></div>
+                        <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Total nominal dibatalkan</dt><dd data-testid="cancel-payment-preview-net" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ $this->formatMoney($cancelPaymentPreview['total_net_amount'] ?? '0.00') }}</dd></div>
+                        <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Eligible</dt><dd data-testid="cancel-payment-preview-eligible" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($cancelPaymentPreview['eligible_count'] ?? 0), 0, ',', '.') }}</dd></div>
+                        <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Tidak eligible</dt><dd data-testid="cancel-payment-preview-ineligible" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($cancelPaymentPreview['ineligible_count'] ?? 0), 0, ',', '.') }}</dd></div>
+                    </dl>
+
+                    @if (($cancelPaymentPreview['ineligible_rows'] ?? []) !== [])
+                        <div class="max-h-44 overflow-y-auto rounded-lg border border-error/20 bg-error-container/30 px-4 py-3 text-body-sm text-on-error-container" data-testid="cancel-payment-preview-ineligible-list">
+                            <p class="font-label-md">Payroll yang tidak akan diproses:</p>
+                            <ul class="mt-2 space-y-1">
+                                @foreach ($cancelPaymentPreview['ineligible_rows'] as $row)
+                                    <li wire:key="cancel-payment-ineligible-{{ $row['payroll_id'] }}">{{ $row['employee_name'] }} ({{ $row['employee_number'] }}) — {{ $row['reason'] }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <p class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-body-sm text-amber-900" data-testid="cancel-payment-administrative-warning">Pembatalan ini hanya pencatatan administratif dan bukan pengembalian dana dari bank.</p>
+                    <p class="rounded-lg bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant" data-testid="cancel-payment-preservation-note">Status Final, nominal, item, snapshot rekening, dan publikasi slip tetap dipertahankan.</p>
+                    @error('selectedPayrolls')<p class="text-body-sm text-error">{{ $message }}</p>@enderror
+
+                    <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                        <button x-ref="cancelCancelPayment" type="button" wire:click="closeCancelPaymentConfirmation" wire:loading.attr="disabled" wire:target="cancelSelectedPayments" class="min-h-11 rounded-xl border border-outline-variant px-5 py-2.5 font-label-lg text-on-surface-variant disabled:opacity-60">Batal</button>
+                        <button type="submit" wire:loading.attr="disabled" wire:target="cancelSelectedPayments" data-testid="confirm-cancel-payment-payroll" @disabled((int) ($cancelPaymentPreview['eligible_count'] ?? 0) === 0) class="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-error px-5 py-2.5 font-label-lg text-on-error disabled:cursor-not-allowed disabled:opacity-60">
+                            <span wire:loading.remove wire:target="cancelSelectedPayments" class="inline-flex items-center gap-2"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">cancel</span><span>Batalkan Pembayaran</span></span>
+                            <span wire:loading wire:target="cancelSelectedPayments" class="material-symbols-outlined animate-spin text-[20px]" aria-hidden="true">progress_activity</span>
+                            <span wire:loading wire:target="cancelSelectedPayments">Memproses...</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
+
+    @if ($cancelPaymentResult !== [])
+        <div class="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-on-surface/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cancel-payment-result-title" x-data x-init="$nextTick(() => $refs.closeCancelPaymentResult.focus())" @keydown.escape.window="$wire.dismissCancelPaymentResult()">
+            <div class="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-surface-container-lowest shadow-2xl">
+                <div class="border-b border-outline-variant px-5 py-5 sm:px-6">
+                    <h2 id="cancel-payment-result-title" class="text-headline-sm font-headline-sm text-on-surface">Pembatalan Pembayaran Selesai</h2>
+                    <p class="mt-2 text-body-md text-on-surface-variant">Ringkasan hasil pembatalan pembayaran payroll terpilih.</p>
+                </div>
+                <div class="space-y-4 p-5 sm:p-6">
+                    <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Dipilih</dt><dd data-testid="cancel-payment-result-selected" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($cancelPaymentResult['selected_count'] ?? 0), 0, ',', '.') }}</dd></div>
+                        <div class="rounded-lg bg-emerald-50 p-3"><dt class="text-label-sm text-on-surface-variant">Berhasil</dt><dd data-testid="cancel-payment-result-cancelled" class="mt-1 font-numeric-data text-title-lg text-emerald-800">{{ number_format((int) ($cancelPaymentResult['cancelled_count'] ?? 0), 0, ',', '.') }}</dd></div>
+                        <div class="rounded-lg bg-error-container/30 p-3"><dt class="text-label-sm text-on-surface-variant">Gagal/Dilewati</dt><dd data-testid="cancel-payment-result-failed" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ number_format((int) ($cancelPaymentResult['failed_count'] ?? 0), 0, ',', '.') }}</dd></div>
+                        <div class="rounded-lg bg-surface-container-low p-3"><dt class="text-label-sm text-on-surface-variant">Total nominal</dt><dd data-testid="cancel-payment-result-net" class="mt-1 font-numeric-data text-title-lg text-on-surface">{{ $this->formatMoney($cancelPaymentResult['total_net_amount'] ?? '0.00') }}</dd></div>
+                    </dl>
+
+                    @if (($cancelPaymentResult['failed_rows'] ?? []) !== [])
+                        <div class="rounded-lg border border-error/20 bg-error-container/30 px-4 py-3 text-body-sm text-on-error-container" data-testid="cancel-payment-result-failed-list">
+                            <p class="font-label-md">Payroll yang gagal/dilewati:</p>
+                            <ul class="mt-2 max-h-48 space-y-1 overflow-y-auto">
+                                @foreach ($cancelPaymentResult['failed_rows'] as $row)
+                                    <li wire:key="cancel-payment-failed-{{ $row['payroll_id'] }}">{{ $row['employee_name'] }} ({{ $row['employee_number'] }}, {{ $row['primary_unit_name'] }}) — {{ $row['reason'] }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <div class="flex justify-end">
+                        <button x-ref="closeCancelPaymentResult" type="button" wire:click="dismissCancelPaymentResult" data-testid="dismiss-cancel-payment-result" class="min-h-11 rounded-xl bg-primary px-5 py-2.5 font-label-lg text-on-primary">Tutup</button>
                     </div>
                 </div>
             </div>

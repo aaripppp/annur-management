@@ -12,6 +12,7 @@ use App\Http\Controllers\DaycareMonthlyReportExportController;
 use App\Http\Controllers\DaycareMonthlyReportPdfController;
 use App\Http\Controllers\EmployeePayrollSlipPdfController;
 use App\Http\Controllers\EmployeePwaAssetController;
+use App\Http\Controllers\EmployeeThrSlipPdfController;
 use App\Http\Controllers\JemputanDriverRecapExportController;
 use App\Http\Controllers\JemputanDriverSalaryExportController;
 use App\Http\Controllers\JemputanDriverSemesterRecapExportController;
@@ -39,6 +40,7 @@ use App\Http\Controllers\StudentExamEligibilityExportController;
 use App\Http\Controllers\StudentTargetArrearsReportExportController;
 use App\Http\Controllers\StudentTargetArrearsReportPdfController;
 use App\Http\Controllers\StudentUnitClassPaymentRecapExportController;
+use App\Http\Controllers\ThrSlipPdfController;
 use App\Http\Middleware\AddPrivateResponseHeaders;
 use App\Http\Middleware\RestrictEmployeeAccess;
 use App\Http\Middleware\RestrictTuUnitAccess;
@@ -70,6 +72,7 @@ use App\Livewire\EmployeeImport;
 use App\Livewire\EmployeeManagement;
 use App\Livewire\EmployeePayslips;
 use App\Livewire\EmployeePayslipShow;
+use App\Livewire\EmployeeThrSlipShow;
 use App\Livewire\EmployeeWorkScheduleManagement;
 use App\Livewire\JemputanDriverManagement;
 use App\Livewire\JemputanDriverRecap;
@@ -113,6 +116,7 @@ use App\Livewire\StudentImport;
 use App\Livewire\StudentManagement;
 use App\Livewire\StudentManualPaymentEdit;
 use App\Livewire\StudentPaymentSettings;
+use App\Livewire\ThrManagement;
 use App\Livewire\TuProspectiveStudentBiodata;
 use App\Livewire\TuStudentBiodata;
 use App\Livewire\WorkShiftManagement;
@@ -188,6 +192,8 @@ Route::middleware(['auth', 'can:access-employee-portal'])
         Route::get('/slip-gaji', EmployeePayslips::class)->middleware(AddPrivateResponseHeaders::class)->name('payslips.index');
         Route::get('/slip-gaji/{payroll}', EmployeePayslipShow::class)->middleware(AddPrivateResponseHeaders::class)->name('payslips.show');
         Route::get('/slip-gaji/{payroll}/pdf', EmployeePayrollSlipPdfController::class)->middleware(AddPrivateResponseHeaders::class)->name('payslips.pdf');
+        Route::get('/slip-thr/{transaction}', EmployeeThrSlipShow::class)->middleware(AddPrivateResponseHeaders::class)->name('thr-slips.show');
+        Route::get('/slip-thr/{transaction}/pdf', EmployeeThrSlipPdfController::class)->middleware(AddPrivateResponseHeaders::class)->name('thr-slips.pdf');
         Route::get('/profil', [ProfileController::class, 'edit'])->name('profile.edit');
         Route::patch('/profil', [ProfileController::class, 'update'])->name('profile.update');
         Route::patch('/profil/biodata', [ProfileController::class, 'updateEmployeeBiodata'])->name('profile.biodata.update');
@@ -303,6 +309,15 @@ Route::get('/penggajian/fix-gaji/{payroll}', PayrollFix::class)
 Route::get('/penggajian/laporan', PayrollReport::class)
     ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])
     ->name('payroll-report.index');
+
+Route::get('/penggajian/thr', ThrManagement::class)
+    ->middleware(['auth', 'can:manage-thr', AddPrivateResponseHeaders::class])
+    ->name('thr-management.index');
+
+Route::get('/penggajian/thr/{transaction}/slip-thr.pdf', ThrSlipPdfController::class)
+    ->middleware(['auth', 'can:manage-thr', AddPrivateResponseHeaders::class])
+    ->whereNumber('transaction')
+    ->name('thr-management.slip-pdf');
 
 Route::get('/penggajian/laporan/export', PayrollReportExportController::class)
     ->middleware(['auth', 'can:manage-payroll', AddPrivateResponseHeaders::class])

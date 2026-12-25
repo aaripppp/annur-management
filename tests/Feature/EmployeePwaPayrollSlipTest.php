@@ -61,7 +61,7 @@ it('shows the Gaji menu in employee bottom navigation and marks it active on the
 
     $home = $this->actingAs($user)->get(route('employee.home'));
     $home->assertOk()
-        ->assertSee('Gaji')
+        ->assertSee('Penghasilan')
         ->assertSee(route('employee.payslips.index'), false);
 
     $response = $this->actingAs($user)->get(route('employee.payslips.index'));

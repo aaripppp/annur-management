@@ -124,14 +124,13 @@ class PayrollBankTransferExportService
         $paidTotal = '0.00';
         $periodPayroll = null;
 
-        foreach ($ids as $payrollId) {
-            $payroll = $payrolls->get($payrollId);
+        if ($payrolls->count() !== count($ids)) {
+            throw ValidationException::withMessages([
+                'exportTransfer' => 'Data payroll berubah setelah preview. Perbarui preview export dan coba lagi.',
+            ]);
+        }
 
-            if (! $payroll instanceof Payroll) {
-                throw ValidationException::withMessages([
-                    'exportTransfer' => 'Data payroll berubah setelah preview. Perbarui preview export dan coba lagi.',
-                ]);
-            }
+        foreach ($payrolls as $payroll) {
 
             $expectedVersion = $versions[$payroll->id] ?? null;
 
@@ -322,10 +321,22 @@ class PayrollBankTransferExportService
                     'paid_at',
                     'paid_by',
                     'updated_at',
+                    'created_at',
                 ]));
         }
 
-        return $payrolls->keyBy('id');
+        return $payrolls
+            ->sort(function (Payroll $left, Payroll $right): int {
+                return [
+                    $right->created_at?->getTimestamp() ?? 0,
+                    $right->id,
+                ] <=> [
+                    $left->created_at?->getTimestamp() ?? 0,
+                    $left->id,
+                ];
+            })
+            ->values()
+            ->keyBy('id');
     }
 
     private function versionToken(Payroll $payroll): string
